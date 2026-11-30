@@ -22,3 +22,50 @@ func writeJSON(w http.ResponseWriter, status int, data any) {
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, map[string]string{"error": msg})
 }
+
+func readID(r *http.Request) (string, error) {
+    id := r.PathValue("id")
+ 
+    if id == "" || len(id) > 32 {
+        return "", errInvalidID
+    }
+    for _, c := range id {
+        if !isAlnum(c) && c != '-' {
+            return "", errInvalidID
+        }
+    }
+    return id, nil
+}
+
+func readString(qs url.Values, key, def string) string {
+	if v := qs.Get(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func readInt(qs url.Values, key string, defaultValue int) (int, error) {
+	v := qs.Get(key)
+	if v == "" {
+		return defaultValue, nil
+	}
+	i, err := strconv.Atoi(v)
+	if err != nil {
+		return 0, err
+	}
+	return i, nil
+}
+
+func readBool(qs url.Values, key string) (value, ok bool) {
+	v := qs.Get(key)
+	if v == "" {
+		return false, false
+	}
+	b, err := strconv.ParseBool(v)
+	return b, err == nil
+}
+
+func readSort(qs url.Values, allowed []string, def string) (string, bool) {
+	v := readString(qs, "sort", def)
+	return v, slices.Contains(allowed, v)
+}
