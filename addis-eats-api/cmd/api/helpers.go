@@ -2,9 +2,14 @@ package main
 
 import (
 	"encoding/json"
+	"errors"
 	"net/http"
+	"net/url"
+	"slices"
+	"strconv"
+	"unicode"
 )
-
+var errInvalidID = errors.New("invalid path")
 // writeJSON sends a JSON response with the correct headers and status
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	b, err := json.Marshal(data)
@@ -30,10 +35,10 @@ func readID(r *http.Request) (string, error) {
         return "", errInvalidID
     }
     for _, c := range id {
-        if !isAlnum(c) && c != '-' {
-            return "", errInvalidID
-        }
-    }
+		if !unicode.IsLetter(c) && !unicode.IsDigit(c) && c != '-' {
+			return "", errInvalidID
+		}
+	}
     return id, nil
 }
 
