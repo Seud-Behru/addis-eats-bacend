@@ -10,6 +10,8 @@ import (
 	"unicode"
 )
 var errInvalidID = errors.New("invalid path")
+
+type envelope map[string]any
 // writeJSON sends a JSON response with the correct headers and status
 func writeJSON(w http.ResponseWriter, status int, data any) {
 	b, err := json.Marshal(data)

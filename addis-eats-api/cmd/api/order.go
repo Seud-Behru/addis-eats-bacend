@@ -5,8 +5,8 @@ import (
 	"errors"
 	"fmt"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/delivery"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
-	"https/github.com/Seud-Behru/addis-eats-bacend/menu"
 	"net/http"
 )
 
@@ -15,6 +15,8 @@ type createOrderRequest struct {
 	DishIDs []string `json:"dish_ids"`
 	Phone   string   `json:"phone"`
 }
+
+
 
 func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
@@ -44,4 +46,25 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
         return
     }
  fmt.Println(total)
+}
+
+func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
+    // 1. PARSE
+    id, err := readID(r)
+    if err != nil {
+        app.notFound(w, "order not found")
+        return
+    }
+    
+    // 2. DELEGATE
+    o, err := app.orders.ByID(id)
+    switch {
+    case errors.Is(err, order.ErrNotFound):
+        app.notFound(w, "order not found")
+    case err != nil:
+        app.serverError(w, err)
+    default:
+        // 3. RESPOND
+        writeJSON(w, http.StatusOK, envelope{"data": o})
+    }
 }

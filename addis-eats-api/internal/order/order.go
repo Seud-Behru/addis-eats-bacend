@@ -3,7 +3,7 @@ package order
 import (
 	"errors"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/delivery"
-	"https/github.com/Seud-Behru/addis-eats-bacend/menu"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"time"
 )
 
