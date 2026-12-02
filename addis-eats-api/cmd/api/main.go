@@ -3,7 +3,7 @@ package main
 import (
 	"fmt"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
-	"https/github.com/Seud-Behru/addis-eats-bacend/menu"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"log"
 	"net/http"
 	"os"
