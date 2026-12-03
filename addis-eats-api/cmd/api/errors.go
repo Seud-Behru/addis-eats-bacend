@@ -14,3 +14,8 @@ func (app *application) notFound(w http.ResponseWriter, msg string) {
 func (app *application) badRequest(w http.ResponseWriter, msg string) {
 	writeError(w, http.StatusBadRequest, msg)
 }
+
+// NEW: valid, well-formed request that contradicts current state
+func (app *application) conflict(w http.ResponseWriter, msg string) {
+	writeError(w, http.StatusConflict, msg)
+}

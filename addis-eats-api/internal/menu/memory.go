@@ -1,11 +1,16 @@
 package menu
 
+import (
+	"cmp"
+	"errors"
+	"slices"
+	"strings"
+)
+
 // memoryStore holds dishes in a slice
 type memoryStore struct {
 	dishes []Dish
 }
-
-
 
 // NewMemoryStore builds the store with the eight dishes
 func NewMemoryStore() *memoryStore {
@@ -36,4 +41,42 @@ func (s *memoryStore) ByID(id string) (Dish, error) {
 		}
 	}
 	return Dish{}, ErrNotFound
+}
+
+// Page applies the filter, sorts, then returns one page plus the total number
+// of dishes that matched BEFORE paging (the handler needs it for meta.pages).
+func (s *memoryStore) Page(q Query, page, limit int) ([]Dish, int, error) {
+	if page < 1 || limit < 1 {
+		return nil, 0, errors.New("page and limit must be positive")
+	}
+
+	// 1. FILTER into a fresh slice — never sort or modify s.dishes itself.
+	filtered := make([]Dish, 0, len(s.dishes))
+	for _, d := range s.dishes {
+		if q.Fasting != nil && d.IsFasting != *q.Fasting {
+			continue
+		}
+		filtered = append(filtered, d)
+	}
+
+	// 2. SORT (stable, so equal prices keep a predictable order)
+	switch q.Sort {
+	case "name":
+		slices.SortStableFunc(filtered, func(a, b Dish) int { return strings.Compare(a.Name, b.Name) })
+	case "-name":
+		slices.SortStableFunc(filtered, func(a, b Dish) int { return strings.Compare(b.Name, a.Name) })
+	case "price":
+		slices.SortStableFunc(filtered, func(a, b Dish) int { return cmp.Compare(a.PriceSantim, b.PriceSantim) })
+	case "-price":
+		slices.SortStableFunc(filtered, func(a, b Dish) int { return cmp.Compare(b.PriceSantim, a.PriceSantim) })
+	}
+
+	// 3. PAGE
+	total := len(filtered)
+	if page > (total+limit-1)/limit { // past the last page (also covers total == 0)
+		return []Dish{}, total, nil
+	}
+	start := (page - 1) * limit
+	end := min(start+limit, total)
+	return filtered[start:end], total, nil
 }

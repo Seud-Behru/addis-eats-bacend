@@ -2,12 +2,11 @@ package menu
 
 import "errors"
 
+// SortFields is the whitelist of values the ?sort= parameter may take.
+var SortFields = []string{"name", "-name", "price", "-price"}
 
-
-
-var SortFields = []string{ "name", "-name", "price", "-price"}
-
-
+// Query is the filter + sort the handler hands to the store.
+// Fasting is a pointer so "not provided" (nil) differs from "false".
 type Query struct {
 	Fasting *bool
 	Sort    string
@@ -26,8 +25,10 @@ type Dish struct {
 // ErrNotFound is a sentinel error — the kitchen's way of saying "we don't have that"
 var ErrNotFound = errors.New("dish not found")
 
-// DishReader is a job poster: "I need someone who can do these two things"
+// DishReader is a job poster: "I need someone who can do these things"
 type DishReader interface {
 	All() ([]Dish, error)
 	ByID(id string) (Dish, error)
+	// NEW: filter + sort + page in ONE call; returns the page AND the total match count.
+	Page(q Query, page, limit int) ([]Dish, int, error)
 }
