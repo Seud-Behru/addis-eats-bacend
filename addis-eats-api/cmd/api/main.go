@@ -34,9 +34,10 @@ func main (){
 	fmt.Println("hellow world")
 
 // Build the shelf
-	app := &application{
+		app := &application{
 		logger: log.New(os.Stdout, "", log.LstdFlags),
 		dishes: menu.NewMemoryStore(),
+		orders: order.NewMemoryStore(), // NEW: the store was never created
 	}
 
 	// Read the address from the environment, with a default
