@@ -18,8 +18,23 @@ func (app *application) routes() http.Handler {
 	mux.HandleFunc("GET /v1/orders/{id}", app.showOrder) // was "GET/orders/{id}" — missing space
 	mux.HandleFunc("PATCH /v1/orders/{id}", app.updateOrder)
 
-	mux.HandleFunc("/", app.notFoundRoute)
-	return mux
+		mux.HandleFunc("/", app.notFoundRoute)
+
+	// MIDDLEWARE ORDER (first = outermost = runs first on the way in):
+	//  1. recoverPanic  NON-NEGOTIABLE: must catch a panic from any wrapper below it
+	//  2. requestID     everything below (log line, error response) needs the id
+	//  3. logRequest    should see every request, including ones later wrappers reject
+	//  4. secureHeaders cheap, unconditional, must run before anything writes a response
+	//  5. enableCORS    answers preflights before routing, so OPTIONS never reaches a handler
+	//  later: rateLimit (Day 63, after logging); requireAuth (Day 61) goes PER ROUTE, not here
+	return chain(mux,
+		app.recoverPanic,
+		app.requestID,
+		app.logRequest,
+		secureHeaders,
+		app.enableCORS,
+	)
+
 }
 
 func (app *application) notFoundRoute(w http.ResponseWriter, r *http.Request) {
