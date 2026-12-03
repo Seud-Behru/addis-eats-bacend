@@ -39,3 +39,35 @@ Content-Type: application/json
 
 ### no-store on an order (look at the Cache-Control response header)
 GET http://localhost:8080/v1/orders/o-xxxx
+
+### Spaced number is accepted (expect 201, phone stored as 0911223344)
+POST http://localhost:8080/v1/orders
+Content-Type: application/json
+
+{ "area": "Bole", "phone": "0911 22 33 44", "dish_ids": ["d1"] }
+
+### Malformed JSON must still be 400, not 422
+POST http://localhost:8080/v1/orders
+Content-Type: application/json
+
+{ "area": "Bole",
+
+### Nothing at all valid -> 422 with phone, area and dish_ids together
+POST http://localhost:8080/v1/orders
+Content-Type: application/json
+
+{ "area": "", "phone": "", "dish_ids": [] }
+
+### More than 50 dishes -> 422 on dish_ids (build the list however you like)
+
+### PATCH with a bad status -> 422
+PATCH http://localhost:8080/v1/orders/o-xxxx
+Content-Type: application/json
+
+{ "status": "teleported" }
+
+### PATCH with no status -> 422
+PATCH http://localhost:8080/v1/orders/o-xxxx
+Content-Type: application/json
+
+{}

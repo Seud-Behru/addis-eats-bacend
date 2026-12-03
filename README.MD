@@ -35,16 +35,20 @@ List dishes (a collection, never unbounded).
 
 ### POST /v1/orders
 Body: `{ "area": string, "phone": string, "dish_ids": [string] }`
-- `201` -> `{ data: Order }`, header `Location: /v1/orders/{id}`
-- `400` -> body is not valid JSON, has unknown fields, or is over 1 MB; unknown dish id; area not served; empty `dish_ids`
+- Phone is normalised first (`+251911223344` and `0911 22 33 44` become `0911223344`), then must match `0[79]` + 8 digits.
+- `area` must be a served area (Bole, Kazanchis, Piassa, Megenagna). Surrounding spaces are trimmed.
+- `dish_ids`: 1 to 50 entries, no duplicates.
 
+- `201` -> `{ data: Order }`, header `Location: /v1/orders/{id}`
+- `400` -> body is not valid JSON, has unknown fields, or is over 1 MB
+- `422` -> `{ error: { message, fields: { phone?, area?, dish_ids? } } }` — every failing field at once; includes unknown dish ids and unserved areas
+
+### PATCH /v1/orders/{id}
+- `200` -> `{ data: Order }`
+- `400` -> bad JSON or unknown field
+- `404` -> no such order
+- `409` -> transition not allowed
+- `422` -> `status` missing or not one of the five valid values
 ### GET /v1/orders/{id}
 - `200` -> `{ data: Order }` (`Cache-Control: no-store`)
 - `404` -> no such order, or malformed id
-
-### PATCH /v1/orders/{id}
-Body: `{ "status": "placed|accepted|cooking|on_the_way|delivered" }` — only `status` is accepted.
-- `200` -> `{ data: Order }`
-- `400` -> bad JSON, unknown field, `status` missing or not a valid status
-- `404` -> no such order
-- `409` -> transition not allowed (status may only move one step forward)
