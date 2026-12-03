@@ -1,7 +1,6 @@
 package main
 
 import (
-	"errors"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"net/http"
 )
@@ -67,6 +66,7 @@ func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 }
 
 // showDish returns one dish by ID: GET /v1/dishes/{id}
+// showDish returns one dish by ID: GET /v1/dishes/{id}
 func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {
@@ -75,15 +75,12 @@ func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 	}
 
 	dish, err := app.dishes.ByID(id)
+	if err != nil {
+		app.handleError(w, err) // menu.ErrNotFound -> 404, anything else -> 500
+		return
+	}
 
-	switch {
-	case errors.Is(err, menu.ErrNotFound):
-		app.notFound(w, "dish not found")
-	case err != nil:
+	if err := writeCachedJSON(w, r, envelope{"data": dish}, "public, max-age=60"); err != nil {
 		app.serverError(w, err)
-	default:
-		if err := writeCachedJSON(w, r, envelope{"data": dish}, "public, max-age=60"); err != nil {
-			app.serverError(w, err)
-		}
 	}
 }

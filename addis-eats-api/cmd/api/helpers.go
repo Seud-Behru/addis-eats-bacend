@@ -68,11 +68,11 @@ func etagMatches(header, etag string) bool {
 	return false
 }
 
-// writeError sends a JSON error response
+// writeError sends the standard error object: {"error":{"message":"..."}}
+// The 422 response adds a "fields" key to this SAME object (see failedValidation).
 func writeError(w http.ResponseWriter, status int, msg string) {
-	writeJSON(w, status, map[string]string{"error": msg})
+	writeJSON(w, status, envelope{"error": map[string]any{"message": msg}})
 }
-
 func readID(r *http.Request) (string, error) {
 	id := r.PathValue("id")
 

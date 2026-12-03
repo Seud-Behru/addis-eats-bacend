@@ -2,11 +2,13 @@ package main
 
 import (
 	"encoding/json"
-	"errors"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/delivery"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
+	"errors"
 	"net/http"
+	"strings"
 )
 
 type createOrderRequest struct {
@@ -15,81 +17,122 @@ type createOrderRequest struct {
 	Phone   string   `json:"phone"`
 }
 
-// updateOrderRequest accepts ONLY a status. It is a pointer so we can tell
-// "status missing" (nil) from "status present" — see slide 13.
+// normalise rewrites what a person typed into the one form we store.
+// It CHANGES values, so it belongs on the request, not in the validator.
+func (in *createOrderRequest) normalise() {
+	in.Area = strings.TrimSpace(in.Area) // "Bole " -> "Bole"
+	in.Phone = normalisePhone(in.Phone)
+}
+
+// normalisePhone: strip spaces and hyphens, rewrite a leading +251 as 0.
+func normalisePhone(p string) string {
+	p = strings.NewReplacer(" ", "", "-", "").Replace(p)
+	if strings.HasPrefix(p, "+251") {
+		p = "0" + strings.TrimPrefix(p, "+251")
+	}
+	return p
+}
+
+// Validate states every rule for this request. It returns nothing:
+// the Validator carries the outcome.
+func (in *createOrderRequest) Validate(v *validator.Validator) {
+	v.Check(in.Phone != "", "phone", "must be provided")
+	v.Check(validator.Matches(in.Phone, validator.PhoneRx),
+		"phone", "must be a valid TeleBirr number")
+
+	v.Check(in.Area != "", "area", "must be provided")
+	v.Check(validator.In(in.Area, delivery.ServedAreas...),
+		"area", "must be a served delivery area")
+
+	v.Check(len(in.DishIDs) > 0, "dish_ids", "must not be empty")
+	v.Check(len(in.DishIDs) <= 50, "dish_ids", "must not contain more than 50 items")
+	v.Check(validator.Unique(in.DishIDs), "dish_ids", "must not contain duplicates")
+}
+
 type updateOrderRequest struct {
 	Status *string `json:"status"`
+}
+
+func (in *updateOrderRequest) Validate(v *validator.Validator) {
+	v.Check(in.Status != nil, "status", "must be provided")
+	if in.Status != nil { // guard: do not dereference what the check above just rejected
+		_, err := order.ParseStatus(*in.Status)
+		v.Check(err == nil, "status", "must be one of placed, accepted, cooking, on_the_way, delivered")
+	}
 }
 
 // createOrder: POST /v1/orders
 func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
 
+	// 1. PARSE — can I read this at all?  (400)
 	var in createOrderRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-
 	if err := dec.Decode(&in); err != nil {
 		app.badRequest(w, "malformed JSON body")
 		return
 	}
 
+	// 2. VALIDATE — are the values usable?  (422)
+	in.normalise()
+	v := validator.New()
+	in.Validate(v)
+	if !v.Valid() {
+		app.failedValidation(w, v.Errors)
+		return
+	}
+
+	// 3. ACT — does the store / domain permit it?  (422, 409, 201)
 	items := make([]menu.Dish, 0, len(in.DishIDs))
 	for _, id := range in.DishIDs {
 		d, err := app.dishes.ByID(id)
-		if err != nil { // unknown id, or store failure
-			app.badRequest(w, "unknown dish "+id)
+		if err != nil {
+			if errors.Is(err, menu.ErrNotFound) {
+				// "does this dish exist" is a store fact, so it stays here
+				err = &validator.Error{Fields: map[string]string{
+					"dish_ids": "dish " + id + " does not exist",
+				}}
+			}
+			app.handleError(w, err)
 			return
 		}
-		items = append(items, d) // price comes from the STORE, never the client
+		items = append(items, d) // price from the STORE
 	}
 
 	o := order.New(in.Area, in.Phone, items)
-	if _, err := o.ComputeTotal(); err != nil { // domain rules, not handler rules
-		switch {
-		case errors.Is(err, delivery.ErrUnservedArea):
-			app.badRequest(w, "we do not deliver to "+in.Area)
-		case errors.Is(err, order.ErrEmptyOrder):
-			app.badRequest(w, "dish_ids must not be empty")
-		default:
-			app.serverError(w, err)
-		}
+	if _, err := o.ComputeTotal(); err != nil {
+		app.handleError(w, err)
+		return
+	}
+	if err := app.orders.Create(&o); err != nil {
+		app.handleError(w, err)
 		return
 	}
 
-	if err := app.orders.Create(&o); err != nil { // sets o.ID and o.PlacedAt
-		app.serverError(w, err)
-		return
-	}
-
-	w.Header().Set("Location", "/v1/orders/"+o.ID) // 201 must say where it lives
+	w.Header().Set("Location", "/v1/orders/"+o.ID)
 	writeJSON(w, http.StatusCreated, envelope{"data": o})
 }
 
 // showOrder: GET /v1/orders/{id}
 func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
-	// 1. PARSE
 	id, err := readID(r)
 	if err != nil {
 		app.notFound(w, "order not found")
 		return
 	}
 
-	// 2. DELEGATE
 	o, err := app.orders.ByID(id)
-	switch {
-	case errors.Is(err, order.ErrNotFound):
-		app.notFound(w, "order not found")
-	case err != nil:
-		app.serverError(w, err)
-	default:
-		// 3. RESPOND — an order is private and volatile: never cache it
-		w.Header().Set("Cache-Control", "no-store")
-		writeJSON(w, http.StatusOK, envelope{"data": o})
+	if err != nil {
+		app.handleError(w, err)
+		return
 	}
+
+	w.Header().Set("Cache-Control", "no-store")
+	writeJSON(w, http.StatusOK, envelope{"data": o})
 }
 
-// updateOrder: PATCH /v1/orders/{id}   body: {"status":"cooking"}
+// updateOrder: PATCH /v1/orders/{id}
 func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {
@@ -101,31 +144,29 @@ func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 	var in updateOrderRequest
 	dec := json.NewDecoder(r.Body)
 	dec.DisallowUnknownFields()
-
 	if err := dec.Decode(&in); err != nil {
 		app.badRequest(w, "malformed JSON body")
 		return
 	}
-	if in.Status == nil {
-		app.badRequest(w, "status must be provided")
+
+	v := validator.New()
+	in.Validate(v)
+	if !v.Valid() {
+		app.failedValidation(w, v.Errors)
 		return
 	}
 
-	next, err := order.ParseStatus(*in.Status)
+	next, err := order.ParseStatus(*in.Status) // safe: Validate already accepted it
 	if err != nil {
-		app.badRequest(w, "status is not a valid order status")
+		app.handleError(w, err)
 		return
 	}
 
 	o, err := app.orders.UpdateStatus(id, next)
-	switch {
-	case errors.Is(err, order.ErrNotFound):
-		app.notFound(w, "order not found")
-	case errors.Is(err, order.ErrIllegalTransition):
-		app.conflict(w, "that transition is not allowed") // 409, not 400
-	case err != nil:
-		app.serverError(w, err)
-	default:
-		writeJSON(w, http.StatusOK, envelope{"data": o})
+	if err != nil {
+		app.handleError(w, err) // 404 or 409 or 500, decided in ONE place
+		return
 	}
+
+	writeJSON(w, http.StatusOK, envelope{"data": o})
 }
