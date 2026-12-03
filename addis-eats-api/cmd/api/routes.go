@@ -6,21 +6,22 @@ import "net/http"
 func (app *application) routes() http.Handler {
 	mux := http.NewServeMux()
 
+	// infrastructure probe: deliberately NOT versioned
 	mux.HandleFunc("GET /health", app.health)
 
-	//menu
-	mux.HandleFunc("GET /menu", app.listDishes)
-	mux.HandleFunc("GET /menu/{id}", app.showDish)
+	// dishes — plural noun, never a verb
+	mux.HandleFunc("GET /v1/dishes", app.listDishes)
+	mux.HandleFunc("GET /v1/dishes/{id}", app.showDish)
 
-	//orders
-	mux.HandleFunc("POST /order", app.createOrder)
-	mux.HandleFunc("GET/orders/{id}", app.showOrder)
+	// orders
+	mux.HandleFunc("POST /v1/orders", app.createOrder)
+	mux.HandleFunc("GET /v1/orders/{id}", app.showOrder) // was "GET/orders/{id}" — missing space
+	mux.HandleFunc("PATCH /v1/orders/{id}", app.updateOrder)
 
-	// POST /menu → 405 automatically (no code needed)
-    mux.HandleFunc("/", app.notFoundRoute)
+	mux.HandleFunc("/", app.notFoundRoute)
 	return mux
 }
 
-func (app *application) notFoundRoute(w http.ResponseWriter, r *http.Request){
+func (app *application) notFoundRoute(w http.ResponseWriter, r *http.Request) {
 	app.notFound(w, "the requested resource was not found")
 }

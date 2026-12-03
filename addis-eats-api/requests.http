@@ -1,49 +1,41 @@
-### 1. Multiple Validation Failures (Expect 422 with 3 Field Errors)
+### Dishes: first page
+GET http://localhost:8080/v1/dishes
+
+### Dishes: fasting, cheapest first, 3 per page
+GET http://localhost:8080/v1/dishes?fasting=true&sort=price&page=1&limit=3
+
+### limit is clamped to 100 (check meta.limit == 100)
+GET http://localhost:8080/v1/dishes?limit=1000
+
+### page=0 -> 400
+GET http://localhost:8080/v1/dishes?page=0
+
+### bad sort -> 400
+GET http://localhost:8080/v1/dishes?sort=colour
+
+### One dish
+GET http://localhost:8080/v1/dishes/d1
+
+### Old path is gone -> 404
+GET http://localhost:8080/menu
+
+### Place an order (copy the id from the response for the next calls)
 POST http://localhost:8080/v1/orders
 Content-Type: application/json
 
-{
-  "area": "Ayat",
-  "phone": "9112233",
-  "dish_ids": ["d1", "d1"]
-}
+{ "area": "Bole", "phone": "0911223344", "dish_ids": ["d1", "d2"] }
 
-# Expect: HTTP 422 Unprocessable Entity
-# Response:
-# {
-#   "error": {
-#     "message": "the request was not valid",
-#     "fields": {
-#       "area": "must be a served delivery area",
-#       "dish_ids": "must not contain duplicates",
-#       "phone": "must be a valid TeleBirr number"
-#     }
-#   }
-# }
-
-
-### 2. Normalised Phone Success (+251911223344 -> 0911223344)
-POST http://localhost:8080/v1/orders
+### Advance it (replace o-xxxx): placed -> accepted = 200
+PATCH http://localhost:8080/v1/orders/o-xxxx
 Content-Type: application/json
 
-{
-  "area": "Bole",
-  "phone": "+251911223344",
-  "dish_ids": ["d1", "d2"]
-}
+{ "status": "accepted" }
 
-# Expect: HTTP 201 Created -> "phone": "0911223344"
-
-
-### 3. Unknown Dish ID (Expect 422 Unprocessable Entity)
-POST http://localhost:8080/v1/orders
+### Skip a step: accepted -> delivered = 409
+PATCH http://localhost:8080/v1/orders/o-xxxx
 Content-Type: application/json
 
-{
-  "area": "Bole",
-  "phone": "0911223344",
-  "dish_ids": ["d999"]
-}
+{ "status": "delivered" }
 
-# Expect: HTTP 422 Unprocessable Entity
-# Response: {"error":{"fields":{"dish_ids":"dish d999 does not exist"},"message":"the request was not valid"}}
+### no-store on an order (look at the Cache-Control response header)
+GET http://localhost:8080/v1/orders/o-xxxx
