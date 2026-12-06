@@ -94,7 +94,7 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 					"dish_ids": "dish " + id + " does not exist",
 				}}
 			}
-			app.handleError(w, err)
+			app.handleError(w, r, err)
 			return
 		}
 		items = append(items, d) // price from the STORE
@@ -102,11 +102,11 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 
 	o := order.New(in.Area, in.Phone, items)
 	if _, err := o.ComputeTotal(); err != nil {
-		app.handleError(w, err)
+		app.handleError(w, r, err)
 		return
 	}
 	if err := app.orders.Create(&o); err != nil {
-		app.handleError(w, err)
+		app.handleError(w, r, err)
 		return
 	}
 
@@ -114,7 +114,15 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, envelope{"data": o})
 }
 
-// showOrder: GET /v1/orders/{id}
+// @Summary      Fetch one order
+// @Description  Never cached (Cache-Control: no-store).
+// @Tags         orders
+// @Produce      json
+// @Param        id   path      string  true  "Order ID"  example(o-1a2b)
+// @Success      200  {object}  OrderResponse
+// @Failure      404  {object}  ErrorResponse  "No such order, or malformed id"
+// @Failure      500  {object}  ErrorResponse
+// @Router       /v1/orders/{id} [get]
 func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {
@@ -124,15 +132,27 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 
 	o, err := app.orders.ByID(id)
 	if err != nil {
-		app.handleError(w, err)
+		app.handleError(w, r, err)
 		return
 	}
 
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, envelope{"data": o})
 }
-
-// updateOrder: PATCH /v1/orders/{id}
+// @Summary      Advance an order's status
+// @Description  Only "status" is accepted. An order may only move one step forward.
+// @Tags         orders
+// @Accept       json
+// @Produce      json
+// @Param        id      path      string              true  "Order ID"
+// @Param        status  body      updateOrderRequest  true  "New status"
+// @Success      200     {object}  OrderResponse
+// @Failure      400     {object}  ErrorResponse  "Malformed JSON or unknown field"
+// @Failure      404     {object}  ErrorResponse  "No such order"
+// @Failure      409     {object}  ErrorResponse  "Transition not allowed"
+// @Failure      422     {object}  ErrorResponse  "status missing or not a valid status"
+// @Failure      500     {object}  ErrorResponse
+// @Router       /v1/orders/{id} [patch]
 func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {
@@ -158,13 +178,13 @@ func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 
 	next, err := order.ParseStatus(*in.Status) // safe: Validate already accepted it
 	if err != nil {
-		app.handleError(w, err)
+		app.handleError(w,r, err)
 		return
 	}
 
 	o, err := app.orders.UpdateStatus(id, next)
 	if err != nil {
-		app.handleError(w, err) // 404 or 409 or 500, decided in ONE place
+		app.handleError(w, r, err) // 404 or 409 or 500, decided in ONE place
 		return
 	}
 

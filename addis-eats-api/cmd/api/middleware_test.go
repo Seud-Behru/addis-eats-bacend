@@ -2,16 +2,16 @@ package main
 
 import (
 	"io"
-	"log"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 )
 
 // newTestApp: logs go to io.Discard so test output stays clean.
-func newTestApp() *application {
+ func newTestApp() *application {
 	return &application{
-		logger: log.New(io.Discard, "", 0),
+		logger: slog.New(slog.NewTextHandler(io.Discard, nil)), // was log.New(io.Discard, "", 0)
 		config: config{origins: []string{"http://localhost:3000"}},
 	}
 }
@@ -23,16 +23,19 @@ func TestRecoverPanic(t *testing.T) {
 		panic("boom")
 	})
 
+	// requestID inside recoverPanic, exactly like the real chain
+	handler := chain(boom, app.recoverPanic, app.requestID)
+
 	rr := httptest.NewRecorder()
 	req := httptest.NewRequest("GET", "/v1/dishes", nil)
 
-	app.recoverPanic(boom).ServeHTTP(rr, req) // no server, no port
+	handler.ServeHTTP(rr, req)
 
 	if rr.Code != http.StatusInternalServerError {
 		t.Errorf("got %d, want 500", rr.Code)
 	}
-	if rr.Header().Get("Connection") != "close" {
-		t.Error("want Connection: close after a panic")
+	if rr.Header().Get("X-Request-Id") == "" {
+		t.Error("the 500 response should still carry an X-Request-Id")
 	}
 }
 

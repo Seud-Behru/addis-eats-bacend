@@ -7,11 +7,18 @@ import (
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
 	"net/http"
+	"runtime/debug"
 )
 
-func (app *application) serverError(w http.ResponseWriter, err error) {
-	app.logger.Println(err) // full detail; the client only gets a generic sentence
-	writeError(w, http.StatusInternalServerError, "internal error")
+// serverError is the ONE place a 500 is logged.
+func (app *application) serverError(w http.ResponseWriter, r *http.Request, err error) {
+	loggerFrom(r).Error("server error",
+		"err", err, // an attribute, never glued into the message
+		"method", r.Method,
+		"path", r.URL.Path,
+		"trace", string(debug.Stack())) // the stack goes on Error lines ONLY
+
+	writeError(w, http.StatusInternalServerError, "internal error") // log the detail, return the summary
 }
 
 func (app *application) notFound(w http.ResponseWriter, msg string) {
@@ -39,7 +46,7 @@ func (app *application) failedValidation(w http.ResponseWriter, fields map[strin
 
 // handleError is the ONE place an error value becomes an HTTP status.
 // 4xx = the client's problem (not logged); 5xx = ours (logged).
-func (app *application) handleError(w http.ResponseWriter, err error) {
+func (app *application) handleError(w http.ResponseWriter,r *http.Request, err error) {
 	var vErr *validator.Error
 
 	switch {
@@ -56,6 +63,6 @@ func (app *application) handleError(w http.ResponseWriter, err error) {
 	case errors.Is(err, order.ErrIllegalTransition):
 		app.conflict(w, "that transition is not allowed") // 409
 	default:
-		app.serverError(w, err) // 500 — an unmapped error is loud, never silent
+		app.serverError(w, r, err) // 500 — an unmapped error is loud, never silent
 	}
 }

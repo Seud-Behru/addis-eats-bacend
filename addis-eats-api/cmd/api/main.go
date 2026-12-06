@@ -1,72 +1,89 @@
 package main
 
 import (
-	"fmt"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
 	"log"
+	"log/slog"
 	"net/http"
 	"os"
 	"strings"
 	"time"
 )
 
-// config holds settings read from the environment.
+// version is overridden at build time so a log line can be tied to a commit:
+//
+//	go build -ldflags "-X main.version=$(git rev-parse --short HEAD)" ./cmd/api
+var version = "dev"
+
 type config struct {
+	addr    string   // listen address
+	env     string   // "development" or anything else (= production)
 	origins []string // allowed CORS origins
 }
 
 type application struct {
 	config config
-	logger *log.Logger
+	logger *slog.Logger // was *log.Logger
 	dishes menu.DishReader
 	orders order.Store
 }
 
+// @title        Addis Eats API
+// @version      1.0
+// @description  Food delivery API for Addis Ababa.
+// @host         localhost:8080
+// @BasePath     /
+func main() {
+	cfg := config{
+		addr:    getEnv("API_ADDR", ":8080"),
+		env:     getEnv("APP_ENV", "development"),
+		origins: readOrigins(),
+	}
 
+	// One stream (stdout), one if statement. The environment decides the format.
+	var handler slog.Handler
+	if cfg.env == "development" {
+		handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})
+	} else {
+		handler = slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelInfo})
+	}
+	logger := slog.New(handler)
 
- 
-
-
-
-
-
-func main (){
-
-	fmt.Println("hellow world")
-
-// Build the shelf
-		app := &application{
-		config: config{origins: readOrigins()},
-		logger: log.New(os.Stdout, "", log.LstdFlags),
+	app := &application{
+		config: cfg,
+		logger: logger,
 		dishes: menu.NewMemoryStore(),
-		orders: order.NewMemoryStore(), // NEW: the store was never created
+		orders: order.NewMemoryStore(),
 	}
 
-	// Read the address from the environment, with a default
-	addr := os.Getenv("API_ADDR")
-	if addr == "" {
-		addr = ":8080"
-	}
-
-	// Build the server with timeouts
 	srv := &http.Server{
-		Addr:         addr,
+		Addr:         cfg.addr,
 		Handler:      app.routes(),
+		ErrorLog:     slog.NewLogLogger(handler, slog.LevelError), // net/http's own errors use slog too
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  time.Minute,
 	}
 
-	// Open the doors and stay open
-	log.Printf("listening on %s", addr)
+	// Constant message, detail in attributes. Never log the whole config struct.
+	logger.Info("starting server",
+		"addr", cfg.addr,
+		"env", cfg.env,
+		"version", version)
+
+	// A server that cannot bind its port must exit non-zero: log.Fatal stays.
 	log.Fatal(srv.ListenAndServe())
+}
 
-
+func getEnv(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
 }
 
 // readOrigins reads CORS_ORIGINS="http://localhost:3000,https://addiseats.et".
-// Configure the origins even in development; do not fall back to "*".
 func readOrigins() []string {
 	raw := os.Getenv("CORS_ORIGINS")
 	if raw == "" {
@@ -81,77 +98,3 @@ func readOrigins() []string {
 	}
 	return origins
 }
-
-
-/*func health(w http.ResponseWriter, r *http.Request) {
-	w.Write([]byte("ok"))
-}
-
-type Handler interface {
-    ServeHTTP(w http.ResponseWriter, r *http.Request)
-}
-type menuHandler struct {
-	dishes []menu.Dish   // ← the fridge
-}
-
-func (h menuHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
-	// h.dishes is right here, no globals needed
-}
-
-func getDeliveryFee(area string) (int, error) {
-	fees := map[string]int{
-		"Bole": 3000, "Kazanchis": 3500,
-		"Piassa": 4000, "Megenagna": 4500,
-	}
-
-	fee, ok := fees[area] // comma-ok: 0, false
-	if !ok {
-		return 0, fmt.Errorf("unserved area: %s", area)
-	}
-
-	delete(fees, "Piassa")
-	fmt.Println(len(fees))
-
-	return fee, nil
-}
-type Dish struct {
-    Name        string
-    PriceSantim int
-    IsFasting   bool
-	}
-type Order struct {
-    Items []Dish
-    Area  string
-    Paid  bool
-	}
-
-func markPaidCopy(o Order)  {  o.Paid = true }   // no effect
-func markPaid(o *Order)     { o.Paid = true }   // works
-
-
-
-type Greet interface{
-	SayHello() string
-}
-
-
-
-
-type greet struct{
-	name string
-}
-
-
-
-func(g greet) SayHello() string{
-  return "Good Evening "+g.name
-}
-
-
-
-
-
-func GetGreeting(g Greet){
-	fmt.Println(g.SayHello())
-}
-	*/

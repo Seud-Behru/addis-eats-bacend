@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"slices"
 	"strings"
@@ -17,8 +18,19 @@ import (
 // that collides with ours.
 type contextKey string
 
-const requestIDKey contextKey = "requestID"
+const (
+	requestIDKey contextKey = "requestID"
+	loggerKey    contextKey = "logger" // NEW
+)
 
+// loggerFrom returns the request-scoped logger. It NEVER returns nil:
+// a logging bug must not be the thing that takes the server down.
+func loggerFrom(r *http.Request) *slog.Logger {
+	if l, ok := r.Context().Value(loggerKey).(*slog.Logger); ok {
+		return l
+	}
+	return slog.Default()
+}
 // middleware is the whole pattern: take a handler, return a handler.
 type middleware func(http.Handler) http.Handler
 
@@ -47,15 +59,22 @@ func (app *application) recoverPanic(next http.Handler) http.Handler {
 
 		defer func() {
 			if rec := recover(); rec != nil {
-				w.Header().Set("Connection", "close") // this connection's state is no longer trustworthy
-				app.serverError(w, fmt.Errorf("panic: %v", rec))
+				w.Header().Set("Connection", "close")
+
+				// recoverPanic sits OUTSIDE requestID, so r has no logger yet.
+				// requestID already put the id on the response header: rebuild a logger from it.
+				if id := w.Header().Get("X-Request-Id"); id != "" {
+					ctx := context.WithValue(r.Context(), loggerKey, app.logger.With("request_id", id))
+					r = r.WithContext(ctx)
+				}
+
+				app.serverError(w, r, fmt.Errorf("panic: %v", rec)) // r is new here
 			}
 		}()
 
 		next.ServeHTTP(w, r)
 	})
 }
-
 // ---------- 2. requestID ----------
 
 func (app *application) requestID(next http.Handler) http.Handler {
@@ -69,7 +88,11 @@ func (app *application) requestID(next http.Handler) http.Handler {
 
 		w.Header().Set("X-Request-Id", id)
 
+	   		// With returns a NEW logger; every line it writes carries request_id.
+		reqLogger := app.logger.With("request_id", id)
+
 		ctx := context.WithValue(r.Context(), requestIDKey, id)
+		ctx = context.WithValue(ctx, loggerKey, reqLogger)
 		next.ServeHTTP(w, r.WithContext(ctx)) // r.WithContext returns a NEW request: pass it on
 	})
 }
@@ -100,31 +123,43 @@ func cleanRequestID(raw string) string {
 // so wrap it and remember. Embedding promotes Header() and Write() for free.
 type statusWriter struct {
 	http.ResponseWriter // embedded interface
-	status int
+	status  int
+	written int // bytes sent in the body
 }
 
 func (w *statusWriter) WriteHeader(code int) {
 	w.status = code
-	w.ResponseWriter.WriteHeader(code) // pass it on, or the response breaks
+	w.ResponseWriter.WriteHeader(code)
+}
+
+func (w *statusWriter) Write(b []byte) (int, error) {
+	n, err := w.ResponseWriter.Write(b)
+	w.written += n
+	return n, err
 }
 
 func (app *application) logRequest(next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		start := time.Now()
-		// default 200: a handler that only calls Write never calls WriteHeader
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 
-		next.ServeHTTP(sw, r) // pass sw, NOT w, or it always logs 200
+		next.ServeHTTP(sw, r)
 
-		// AFTER next: only now do we know the status and duration.
-		// Never log the body, a phone number, or the query string.
-		app.logger.Printf("%s %s %d %s %s",
-			r.Method, r.URL.Path, sw.status,
-			time.Since(start).Round(time.Millisecond),
-			requestIDFrom(r))
+		// A platform pings /health every few seconds: log it at Debug, not Info.
+		level := slog.LevelInfo
+		if r.URL.Path == "/health" {
+			level = slog.LevelDebug
+		}
+
+		// request_id is NOT listed here: the derived logger already carries it.
+		loggerFrom(r).Log(r.Context(), level, "request completed",
+			"method", r.Method,
+			"path", r.URL.Path,
+			"status", sw.status,
+			"duration_ms", time.Since(start).Milliseconds(), // a NUMBER a dashboard can average
+			"bytes", sw.written)
 	})
 }
-
 // ---------- 4. secureHeaders ----------
 
 // A plain function (no app needed). Headers MUST be set before next runs,
