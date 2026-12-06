@@ -1,0 +1,264 @@
+basePath: /
+definitions:
+  main.DishListResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/menu.Dish'
+        type: array
+      meta:
+        $ref: '#/definitions/main.Meta'
+    type: object
+  main.DishResponse:
+    properties:
+      data:
+        $ref: '#/definitions/menu.Dish'
+    type: object
+  main.ErrorBody:
+    properties:
+      fields:
+        additionalProperties:
+          type: string
+        type: object
+      message:
+        type: string
+    type: object
+  main.ErrorResponse:
+    properties:
+      error:
+        $ref: '#/definitions/main.ErrorBody'
+    type: object
+  main.Meta:
+    properties:
+      limit:
+        type: integer
+      page:
+        type: integer
+      pages:
+        type: integer
+      total:
+        type: integer
+    type: object
+  main.OrderResponse:
+    properties:
+      data:
+        $ref: '#/definitions/order.Order'
+    type: object
+  main.updateOrderRequest:
+    properties:
+      status:
+        type: string
+    type: object
+  menu.Dish:
+    properties:
+      id:
+        type: string
+      is_fasting:
+        type: boolean
+      name:
+        type: string
+      note:
+        type: string
+      price_santim:
+        type: integer
+    type: object
+  order.Order:
+    properties:
+      area:
+        type: string
+      id:
+        type: string
+      items:
+        items:
+          $ref: '#/definitions/menu.Dish'
+        type: array
+      phone:
+        type: string
+      placed_at:
+        type: string
+      status:
+        enum:
+        - placed
+        - accepted
+        - cooking
+        - on_the_way
+        - delivered
+        type: string
+      total_santim:
+        description: Money remains integer santim across calculation and output
+        type: integer
+    type: object
+host: localhost:8080
+info:
+  contact: {}
+  description: Food delivery API for Addis Ababa.
+  title: Addis Eats API
+  version: "1.0"
+paths:
+  /health:
+    get:
+      description: Liveness probe for platforms and load balancers. Not versioned.
+      produces:
+      - text/plain
+      responses:
+        "200":
+          description: ok
+          schema:
+            type: string
+      summary: Health check
+      tags:
+      - system
+  /v1/dishes:
+    get:
+      description: |-
+        Returns one page of dishes, optionally filtered by fasting status.
+        limit defaults to 20 and is clamped to 100. The response carries
+        Cache-Control and an ETag; send If-None-Match to receive 304.
+      parameters:
+      - description: Only fasting (true) or non-fasting (false) dishes
+        in: query
+        name: fasting
+        type: boolean
+      - default: name
+        description: Sort order
+        enum:
+        - name
+        - -name
+        - price
+        - -price
+        in: query
+        name: sort
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        minimum: 1
+        name: page
+        type: integer
+      - default: 20
+        description: Page size
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.DishListResponse'
+        "400":
+          description: Unusable page, limit, sort or fasting value
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: List dishes
+      tags:
+      - dishes
+  /v1/dishes/{id}:
+    get:
+      parameters:
+      - description: Dish ID
+        example: d1
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.DishResponse'
+        "404":
+          description: No such dish, or malformed id
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Fetch one dish
+      tags:
+      - dishes
+  /v1/orders/{id}:
+    get:
+      description: 'Never cached (Cache-Control: no-store).'
+      parameters:
+      - description: Order ID
+        example: o-1a2b
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.OrderResponse'
+        "404":
+          description: No such order, or malformed id
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Fetch one order
+      tags:
+      - orders
+    patch:
+      consumes:
+      - application/json
+      description: Only "status" is accepted. An order may only move one step forward.
+      parameters:
+      - description: Order ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: New status
+        in: body
+        name: status
+        required: true
+        schema:
+          $ref: '#/definitions/main.updateOrderRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.OrderResponse'
+        "400":
+          description: Malformed JSON or unknown field
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: No such order
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "409":
+          description: Transition not allowed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "422":
+          description: status missing or not a valid status
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Advance an order's status
+      tags:
+      - orders
+swagger: "2.0"
