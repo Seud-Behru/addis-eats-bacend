@@ -40,7 +40,7 @@ func (in *updateOrderRequest) Validate(v *validator.Validator) {
 	v.Check(in.Status != nil, "status", "must be provided")
 	if in.Status != nil {
 		_, err := order.ParseStatus(*in.Status)
-		v.Check(err == nil, "status", "must be one of placed, accepted, cooking, on_the_way, delivered")
+		v.Check(err == nil, "status", "must be one of placed, accepted, cooking, on_the_way, delivered, cancelled")
 	}
 }
 

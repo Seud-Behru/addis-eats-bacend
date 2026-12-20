@@ -44,8 +44,10 @@ func canModify(claims *auth.Claims, o order.Order, next order.Status) bool {
 		return false
 	}
 	switch claims.Role {
+	case user.RoleCustomer:
+		return next == order.StatusCancelled
 	case user.RoleRestaurant:
-		return next == order.StatusAccepted || next == order.StatusCooking
+		return next == order.StatusAccepted || next == order.StatusCooking || next == order.StatusCancelled
 	case user.RoleCourier:
 		return next == order.StatusOnTheWay || next == order.StatusDelivered
 	default:

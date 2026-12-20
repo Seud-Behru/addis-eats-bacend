@@ -27,6 +27,8 @@ func (app *application) routes() http.Handler {
 	// dishes — plural noun, never a verb
 	mux.HandleFunc("GET /v1/dishes", app.listDishes)
 	mux.HandleFunc("GET /v1/dishes/{id}", app.showDish)
+	mux.Handle("POST /v1/dishes", app.role(app.createDish, user.RoleRestaurant))
+	mux.Handle("PATCH /v1/dishes/{id}", app.role(app.updateDish, user.RoleRestaurant))
 
 	// orders
 	mux.Handle("GET /v1/orders", app.authed(app.listOrders))

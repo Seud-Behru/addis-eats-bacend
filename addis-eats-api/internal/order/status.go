@@ -18,6 +18,7 @@ const (
 	StatusCooking
 	StatusOnTheWay
 	StatusDelivered
+	StatusCancelled
 )
 
 // String satisfies fmt.Stringer to provide human-readable text representations.
@@ -33,6 +34,8 @@ func (s Status) String() string {
 		return "on_the_way"
 	case StatusDelivered:
 		return "delivered"
+	case StatusCancelled:
+		return "cancelled"
 	default:
 		return "unknown"
 	}
@@ -50,15 +53,22 @@ func ParseStatus(str string) (Status, error) {
 		return StatusOnTheWay, nil
 	case "delivered":
 		return StatusDelivered, nil
+	case "cancelled":
+		return StatusCancelled, nil
 	default:
 		return Status(-1), fmt.Errorf("invalid status string: %s", str)
 	}
 }
 
 // CanTransitionTo enforces strict unidirectional state progression.
-// TEACHING NOTE: Enforcing order workflow rules prevents illegal state jumps
-// (e.g., moving an order from "delivered" back to "cooking") [8].
+// Cancellation is only legal from StatusPlaced.
 func (s Status) CanTransitionTo(next Status) bool {
+	if next == StatusCancelled {
+		return s == StatusPlaced
+	}
+	if s == StatusDelivered || s == StatusCancelled {
+		return false
+	}
 	return next == s+1
 }
 

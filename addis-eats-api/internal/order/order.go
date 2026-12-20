@@ -19,7 +19,7 @@ type Order struct {
 	Area        string      `json:"area"`
 	Phone       string      `json:"phone"`
 	Items       []menu.Dish `json:"items"`
-	Status      Status      `json:"status" swaggertype:"string" enums:"placed,accepted,cooking,on_the_way,delivered"`
+	Status      Status      `json:"status" swaggertype:"string" enums:"placed,accepted,cooking,on_the_way,delivered,cancelled"`
 	TotalSantim int         `json:"total_santim"` // Money remains integer santim across calculation and output
 	PlacedAt    time.Time   `json:"placed_at"`
 }
