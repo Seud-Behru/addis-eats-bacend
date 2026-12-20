@@ -29,6 +29,8 @@ func (app *application) routes() http.Handler {
 	mux.HandleFunc("GET /v1/dishes/{id}", app.showDish)
 	mux.Handle("POST /v1/dishes", app.role(app.createDish, user.RoleRestaurant))
 	mux.Handle("PATCH /v1/dishes/{id}", app.role(app.updateDish, user.RoleRestaurant))
+	mux.Handle("POST /v1/dishes/{id}/image", app.role(app.uploadDishImage, user.RoleRestaurant))
+	mux.HandleFunc("GET /v1/dishes/{id}/image", app.showDishImage)
 
 	// orders
 	mux.Handle("GET /v1/orders", app.authed(app.listOrders))

@@ -20,6 +20,9 @@ type Dish struct {
 	PriceSantim  int    `json:"price_santim"`
 	IsFasting    bool   `json:"is_fasting"`
 	Note         string `json:"note,omitempty"`
+	ImageURL     string `json:"image_url,omitempty"`
+	ImageKey     string `json:"-"`
+	ImageType    string `json:"-"`
 	internal     string // lowercase = never sent to the customer
 }
 

@@ -5,6 +5,8 @@ import (
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/delivery"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/storage"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/upload"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/user"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
 	"net/http"
@@ -45,6 +47,14 @@ func (app *application) rateLimited(w http.ResponseWriter, retryAfterSeconds int
 	}
 	w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds))
 	writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
+}
+
+func (app *application) payloadTooLarge(w http.ResponseWriter, msg string) {
+	writeError(w, http.StatusRequestEntityTooLarge, msg)
+}
+
+func (app *application) unsupportedMediaType(w http.ResponseWriter, msg string) {
+	writeError(w, http.StatusUnsupportedMediaType, msg)
 }
 
 // failedValidation answers 422 with every failing field at once.
@@ -90,6 +100,16 @@ func (app *application) handleError(w http.ResponseWriter, r *http.Request, err 
 		app.conflict(w, "that transition is not allowed") // 409
 	case errors.Is(err, user.ErrNotFound):
 		app.invalidToken(w) // a valid token for an account that no longer exists
+	case errors.Is(err, upload.ErrTooLarge):
+		app.payloadTooLarge(w, err.Error()) // 413
+	case errors.Is(err, upload.ErrDisallowedType):
+		app.unsupportedMediaType(w, err.Error()) // 415
+	case errors.Is(err, upload.ErrBadDimensions):
+		app.failedValidation(w, map[string]string{"file": err.Error()}) // 422
+	case errors.Is(err, upload.ErrBadMultipart):
+		app.badRequest(w, err.Error()) // 400
+	case errors.Is(err, storage.ErrNotFound):
+		app.notFound(w, "image not found") // 404
 	default:
 		app.serverError(w, r, err) // 500 — an unmapped error is loud, never silent
 	}
