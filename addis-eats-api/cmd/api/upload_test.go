@@ -206,7 +206,7 @@ func TestEightEvilUploadsChecklist(t *testing.T) {
 		{"3. SVG", "vector.svg", []byte(`<svg xmlns="http://www.w3.org/2000/svg"></svg>`), http.StatusUnsupportedMediaType},
 		{"4. decompression bomb", "bomb.png", makeBombPNG(20000, 20000), http.StatusUnprocessableEntity},
 		{"5. oversize image", "huge.jpg", tooBig, http.StatusRequestEntityTooLarge},
-		{"6. null byte in name", "evil\x00.jpg", []byte("not-an-image"), http.StatusUnsupportedMediaType},
+		{"6. null byte in name", "evil\x00.jpg", []byte("not-an-image"), http.StatusBadRequest},
 		{"7. 400-char filename", strings.Repeat("a", 400) + ".txt", []byte("plain text"), http.StatusUnsupportedMediaType},
 		{"8. valid photograph", "dish.jpg", validJPG, http.StatusOK},
 	}

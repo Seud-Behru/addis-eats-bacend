@@ -54,6 +54,26 @@ Body: pointer fields (`name?`, `price_santim?`, `is_fasting?`, `note?`); at leas
 - `404` -> no such dish, or dish belongs to another restaurant
 - `422` -> `{ error: { message, fields } }`
 
+### POST /v1/dishes/{id}/image
+Requires `Authorization: Bearer <access_token>` (role: `restaurant`, owning restaurant only).
+Body: `multipart/form-data` with field `file`.
+- Accepted formats (determined by magic-byte sniffing, never filename): `image/jpeg`, `image/png`, `image/webp`.
+- Limits: max **5 MiB** (`5 << 20`), max **4096×4096** pixels (**16 MP** cap).
+- Storage keys are server-generated (`crypto/rand` + sniffed extension) inside `UPLOAD_DIR` (default `./uploads`) via atomic `CreateTemp` + `Rename`. Replacing an image deletes the previous file.
+- `200` -> `{ data: Dish }` with `image_url: "/v1/dishes/{id}/image"` (never exposes raw key or filesystem path)
+- `400` -> missing or malformed multipart upload
+- `401` -> missing, invalid or expired access token
+- `403` -> caller is not a `restaurant`
+- `404` -> no such dish, or dish belongs to another restaurant
+- `413` -> file exceeds 5 MiB
+- `415` -> disallowed media type (e.g., SVG or script)
+- `422` -> invalid or oversize image dimensions
+
+### GET /v1/dishes/{id}/image
+Public. Serves the dish's uploaded image by dish ID with stored `Content-Type`, `X-Content-Type-Options: nosniff`, and `Cache-Control: public, max-age=86400`.
+- `200` -> raw image bytes
+- `404` -> no such dish or dish has no image
+
 ### GET /v1/orders
 Requires `Authorization: Bearer <access_token>` (any role).
 Query: `status` (optional), `page` (default 1), `limit` (default 20, max 100).
@@ -159,3 +179,16 @@ Requires `Authorization: Bearer <access_token>`.
 - **Distributed credential stuffing:** A botnet rotating across many IPs can still probe up to 5 logins per IP until an edge WAF or account-level lockout is added.
 - **In-memory limiter state:** Rate-limit buckets reset on server restart and are not shared across multiple API replicas until backed by Redis.
 - **Shared NAT buckets:** Ignoring `X-Forwarded-For` prevents header spoofing, at the cost of users behind a shared NAT sharing one IP bucket when unauthenticated.
+
+### File Upload Checklist (`TestEightEvilUploadsChecklist`)
+
+| Case | Result |
+|---|---|
+| 1. Script named `.jpg` | `415 Unsupported Media Type` (refused) |
+| 2. Traversal filename (`../../etc/passwd.sh`) | `415 Unsupported Media Type` (refused; key is also server-generated) |
+| 3. SVG | `415 Unsupported Media Type` (refused) |
+| 4. Decompression bomb (20,000×20,000 PNG) | `422 Unprocessable Entity` (refused) |
+| 5. Oversize image (>5 MiB) | `413 Payload Too Large` (refused) |
+| 6. Null byte in filename | `400 Bad Request` (refused by multipart parser & `LocalStore`) |
+| 7. 400-character filename | `415 Unsupported Media Type` (refused; filename never touches disk) |
+| 8. Valid photograph (JPEG) | `200 OK` (stored atomically, downloadable via `GET /v1/dishes/d1/image`) |

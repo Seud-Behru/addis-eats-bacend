@@ -130,6 +130,8 @@ definitions:
     properties:
       id:
         type: string
+      image_url:
+        type: string
       is_fasting:
         type: boolean
       name:
@@ -474,6 +476,103 @@ paths:
       security:
       - BearerAuth: []
       summary: Update a dish
+      tags:
+      - dishes
+  /v1/dishes/{id}/image:
+    get:
+      description: Serves the uploaded image for a dish by dish ID.
+      parameters:
+      - description: Dish ID
+        in: path
+        name: id
+        required: true
+        type: string
+      produces:
+      - image/jpeg
+      - image/png
+      - image/webp
+      responses:
+        "200":
+          description: OK
+          schema:
+            type: file
+        "404":
+          description: No such dish or image
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: Rate limit exceeded
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Download a dish image
+      tags:
+      - dishes
+    post:
+      consumes:
+      - multipart/form-data
+      description: Uploads a JPEG, PNG or WebP image (max 5 MB, max 4096x4096) for
+        a dish owned by the authenticated restaurant.
+      parameters:
+      - description: Dish ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Image file (JPEG, PNG or WebP)
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.DishResponse'
+        "400":
+          description: Missing or malformed multipart file
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Missing, invalid or expired access token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: Caller is not a restaurant
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: No such dish, or dish belongs to another restaurant
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "413":
+          description: File exceeds 5 MB limit
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "415":
+          description: Unsupported image type
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "422":
+          description: Invalid or oversize image dimensions
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: Rate limit exceeded
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Upload a dish image
       tags:
       - dishes
   /v1/orders:
