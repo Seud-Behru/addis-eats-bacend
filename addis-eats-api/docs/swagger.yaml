@@ -44,6 +44,52 @@ definitions:
       data:
         $ref: '#/definitions/order.Order'
     type: object
+  main.TokenData:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        type: integer
+      refresh_token:
+        type: string
+      token_type:
+        type: string
+      user:
+        $ref: '#/definitions/main.TokenUser'
+    type: object
+  main.TokenResponse:
+    properties:
+      data:
+        $ref: '#/definitions/main.TokenData'
+    type: object
+  main.TokenUser:
+    properties:
+      id:
+        type: string
+      role:
+        $ref: '#/definitions/user.Role'
+    type: object
+  main.createOrderRequest:
+    properties:
+      area:
+        type: string
+      dish_ids:
+        items:
+          type: string
+        type: array
+    type: object
+  main.loginRequest:
+    properties:
+      password:
+        type: string
+      phone:
+        type: string
+    type: object
+  main.refreshRequest:
+    properties:
+      refresh_token:
+        type: string
+    type: object
   main.updateOrderRequest:
     properties:
       status:
@@ -66,6 +112,9 @@ definitions:
     properties:
       area:
         type: string
+      courier_id:
+        description: 'NEW: assigned courier (used from Day 62)'
+        type: string
       id:
         type: string
       items:
@@ -87,7 +136,20 @@ definitions:
       total_santim:
         description: Money remains integer santim across calculation and output
         type: integer
+      user_id:
+        description: 'NEW: who placed it (from the token)'
+        type: string
     type: object
+  user.Role:
+    enum:
+    - customer
+    - courier
+    - restaurant
+    type: string
+    x-enum-varnames:
+    - RoleCustomer
+    - RoleCourier
+    - RoleRestaurant
 host: localhost:8080
 info:
   contact: {}
@@ -108,6 +170,87 @@ paths:
       summary: Health check
       tags:
       - system
+  /v1/auth/login:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Exchanges a phone number and password for an access token (15 minutes)
+        and a single-use refresh token (7 days). An unknown phone and a wrong
+        password produce the same 401.
+      parameters:
+      - description: Phone and password
+        in: body
+        name: credentials
+        required: true
+        schema:
+          $ref: '#/definitions/main.loginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.TokenResponse'
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Invalid credentials
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "422":
+          description: Phone or password missing or malformed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Log in
+      tags:
+      - auth
+  /v1/auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        Trades a refresh token for a new pair. Each refresh token works ONCE:
+        using it returns a new pair and destroys the old one.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/main.refreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.TokenResponse'
+        "400":
+          description: Malformed JSON
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Unknown, expired or already-used refresh token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "422":
+          description: refresh_token missing
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      summary: Refresh tokens
+      tags:
+      - auth
   /v1/dishes:
     get:
       description: |-
@@ -187,6 +330,48 @@ paths:
       summary: Fetch one dish
       tags:
       - dishes
+  /v1/orders:
+    post:
+      consumes:
+      - application/json
+      description: |-
+        The order is placed for the authenticated user; their phone number is
+        taken from their account. 1 to 50 distinct dish_ids.
+      parameters:
+      - description: Order to place
+        in: body
+        name: order
+        required: true
+        schema:
+          $ref: '#/definitions/main.createOrderRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created; Location header points at the order
+          schema:
+            $ref: '#/definitions/main.OrderResponse'
+        "400":
+          description: Malformed JSON, unknown field, or body over 1 MB
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Missing, invalid or expired access token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "422":
+          description: Validation failed; error.fields lists every failing field
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Place an order
+      tags:
+      - orders
   /v1/orders/{id}:
     get:
       description: 'Never cached (Cache-Control: no-store).'
@@ -242,6 +427,10 @@ paths:
           description: Malformed JSON or unknown field
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Missing, invalid or expired access token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: No such order
           schema:
@@ -258,7 +447,15 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - BearerAuth: []
       summary: Advance an order's status
       tags:
       - orders
+securityDefinitions:
+  BearerAuth:
+    description: Type "Bearer" followed by a space and the access token.
+    in: header
+    name: Authorization
+    type: apiKey
 swagger: "2.0"
