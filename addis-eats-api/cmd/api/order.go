@@ -135,6 +135,7 @@ func (app *application) listOrders(w http.ResponseWriter, r *http.Request) {
 //	@Failure		401		{object}	ErrorResponse		"Missing, invalid or expired access token"
 //	@Failure		403		{object}	ErrorResponse		"Caller is not a customer"
 //	@Failure		422		{object}	ErrorResponse		"Validation failed; error.fields lists every failing field"
+//	@Failure		429		{object}	ErrorResponse		"Rate limit exceeded"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/v1/orders [post]
 func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {

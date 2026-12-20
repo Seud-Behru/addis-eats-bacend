@@ -98,6 +98,11 @@ definitions:
           type: string
         type: array
     type: object
+  main.customerOrderPatch:
+    properties:
+      status:
+        type: string
+    type: object
   main.loginRequest:
     properties:
       password:
@@ -120,11 +125,6 @@ definitions:
         type: string
       price_santim:
         type: integer
-    type: object
-  main.updateOrderRequest:
-    properties:
-      status:
-        type: string
     type: object
   menu.Dish:
     properties:
@@ -238,6 +238,10 @@ paths:
           description: Phone or password missing or malformed
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: Rate limit exceeded
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -276,6 +280,10 @@ paths:
             $ref: '#/definitions/main.ErrorResponse'
         "422":
           description: refresh_token missing
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: Rate limit exceeded
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "500":
@@ -371,6 +379,10 @@ paths:
           description: Validation failed
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: Rate limit exceeded
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -449,6 +461,10 @@ paths:
             $ref: '#/definitions/main.ErrorResponse'
         "422":
           description: Validation failed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: Rate limit exceeded
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "500":
@@ -546,6 +562,10 @@ paths:
           description: Validation failed; error.fields lists every failing field
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: Rate limit exceeded
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "500":
           description: Internal Server Error
           schema:
@@ -605,7 +625,7 @@ paths:
         name: status
         required: true
         schema:
-          $ref: '#/definitions/main.updateOrderRequest'
+          $ref: '#/definitions/main.customerOrderPatch'
       produces:
       - application/json
       responses:
@@ -635,6 +655,10 @@ paths:
             $ref: '#/definitions/main.ErrorResponse'
         "422":
           description: status missing or not a valid status
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "429":
+          description: Rate limit exceeded
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "500":

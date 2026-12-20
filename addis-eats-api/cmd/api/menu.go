@@ -170,6 +170,7 @@ func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 //	@Failure		401		{object}	ErrorResponse		"Missing, invalid or expired access token"
 //	@Failure		403		{object}	ErrorResponse		"Caller is not a restaurant"
 //	@Failure		422		{object}	ErrorResponse		"Validation failed"
+//	@Failure		429		{object}	ErrorResponse		"Rate limit exceeded"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/v1/dishes [post]
 func (app *application) createDish(w http.ResponseWriter, r *http.Request) {
@@ -225,6 +226,7 @@ func (app *application) createDish(w http.ResponseWriter, r *http.Request) {
 //	@Failure		403		{object}	ErrorResponse	"Caller is not a restaurant"
 //	@Failure		404		{object}	ErrorResponse	"No such dish, or dish belongs to another restaurant"
 //	@Failure		422		{object}	ErrorResponse	"Validation failed"
+//	@Failure		429		{object}	ErrorResponse	"Rate limit exceeded"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/v1/dishes/{id} [patch]
 func (app *application) updateDish(w http.ResponseWriter, r *http.Request) {

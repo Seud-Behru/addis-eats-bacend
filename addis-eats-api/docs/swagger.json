@@ -78,6 +78,12 @@
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
                     },
+                    "429": {
+                        "description": "Rate limit exceeded",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -132,6 +138,12 @@
                     },
                     "422": {
                         "description": "refresh_token missing",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -273,6 +285,12 @@
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
                     },
+                    "429": {
+                        "description": "Rate limit exceeded",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -390,6 +408,12 @@
                     },
                     "422": {
                         "description": "Validation failed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -535,6 +559,12 @@
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
                     },
+                    "429": {
+                        "description": "Rate limit exceeded",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
                     "500": {
                         "description": "Internal Server Error",
                         "schema": {
@@ -627,7 +657,7 @@
                         "in": "body",
                         "required": true,
                         "schema": {
-                            "$ref": "#/definitions/main.updateOrderRequest"
+                            "$ref": "#/definitions/main.customerOrderPatch"
                         }
                     }
                 ],
@@ -670,6 +700,12 @@
                     },
                     "422": {
                         "description": "status missing or not a valid status",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "429": {
+                        "description": "Rate limit exceeded",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -838,6 +874,14 @@
                 }
             }
         },
+        "main.customerOrderPatch": {
+            "type": "object",
+            "properties": {
+                "status": {
+                    "type": "string"
+                }
+            }
+        },
         "main.loginRequest": {
             "type": "object",
             "properties": {
@@ -871,14 +915,6 @@
                 },
                 "price_santim": {
                     "type": "integer"
-                }
-            }
-        },
-        "main.updateOrderRequest": {
-            "type": "object",
-            "properties": {
-                "status": {
-                    "type": "string"
                 }
             }
         },
