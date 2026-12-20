@@ -1,45 +1,27 @@
 package main
 
 import (
-	"encoding/json"
+	"errors"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/delivery"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
-	"errors"
 	"net/http"
 	"strings"
 )
 
+// No phone and no user id here: who is ordering comes from the signed token,
+// never from the body. A client can no longer order as somebody else.
 type createOrderRequest struct {
 	Area    string   `json:"area"`
 	DishIDs []string `json:"dish_ids"`
-	Phone   string   `json:"phone"`
 }
 
-// normalise rewrites what a person typed into the one form we store.
-// It CHANGES values, so it belongs on the request, not in the validator.
 func (in *createOrderRequest) normalise() {
 	in.Area = strings.TrimSpace(in.Area) // "Bole " -> "Bole"
-	in.Phone = normalisePhone(in.Phone)
 }
 
-// normalisePhone: strip spaces and hyphens, rewrite a leading +251 as 0.
-func normalisePhone(p string) string {
-	p = strings.NewReplacer(" ", "", "-", "").Replace(p)
-	if strings.HasPrefix(p, "+251") {
-		p = "0" + strings.TrimPrefix(p, "+251")
-	}
-	return p
-}
-
-// Validate states every rule for this request. It returns nothing:
-// the Validator carries the outcome.
 func (in *createOrderRequest) Validate(v *validator.Validator) {
-	v.Check(in.Phone != "", "phone", "must be provided")
-	v.Check(validator.Matches(in.Phone, validator.PhoneRx),
-		"phone", "must be a valid TeleBirr number")
-
 	v.Check(in.Area != "", "area", "must be provided")
 	v.Check(validator.In(in.Area, delivery.ServedAreas...),
 		"area", "must be a served delivery area")
@@ -55,26 +37,43 @@ type updateOrderRequest struct {
 
 func (in *updateOrderRequest) Validate(v *validator.Validator) {
 	v.Check(in.Status != nil, "status", "must be provided")
-	if in.Status != nil { // guard: do not dereference what the check above just rejected
+	if in.Status != nil {
 		_, err := order.ParseStatus(*in.Status)
 		v.Check(err == nil, "status", "must be one of placed, accepted, cooking, on_the_way, delivered")
 	}
 }
 
 // createOrder: POST /v1/orders
+//
+//	@Summary		Place an order
+//	@Description	The order is placed for the authenticated user; their phone number is
+//	@Description	taken from their account. 1 to 50 distinct dish_ids.
+//	@Tags			orders
+//	@Security		BearerAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			order	body		createOrderRequest	true	"Order to place"
+//	@Success		201		{object}	OrderResponse		"Created; Location header points at the order"
+//	@Failure		400		{object}	ErrorResponse		"Malformed JSON, unknown field, or body over 1 MB"
+//	@Failure		401		{object}	ErrorResponse		"Missing, invalid or expired access token"
+//	@Failure		422		{object}	ErrorResponse		"Validation failed; error.fields lists every failing field"
+//	@Failure		500		{object}	ErrorResponse
+//	@Router			/v1/orders [post]
 func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
-	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
+	claims := claimsFrom(r) // set by requireAuth
+	if claims == nil {
+		app.invalidToken(w) // fail closed if the route was wired without requireAuth
+		return
+	}
 
-	// 1. PARSE — can I read this at all?  (400)
+	// 1. PARSE
 	var in createOrderRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		app.badRequest(w, "malformed JSON body")
 		return
 	}
 
-	// 2. VALIDATE — are the values usable?  (422)
+	// 2. VALIDATE
 	in.normalise()
 	v := validator.New()
 	in.Validate(v)
@@ -83,13 +82,18 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	// 3. ACT — does the store / domain permit it?  (422, 409, 201)
+	// 3. ACT
+	u, err := app.users.ByID(claims.Subject)
+	if err != nil {
+		app.handleError(w, r, err)
+		return
+	}
+
 	items := make([]menu.Dish, 0, len(in.DishIDs))
 	for _, id := range in.DishIDs {
 		d, err := app.dishes.ByID(id)
 		if err != nil {
 			if errors.Is(err, menu.ErrNotFound) {
-				// "does this dish exist" is a store fact, so it stays here
 				err = &validator.Error{Fields: map[string]string{
 					"dish_ids": "dish " + id + " does not exist",
 				}}
@@ -97,10 +101,10 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 			app.handleError(w, r, err)
 			return
 		}
-		items = append(items, d) // price from the STORE
+		items = append(items, d)
 	}
 
-	o := order.New(in.Area, in.Phone, items)
+	o := order.New(u.ID, in.Area, u.Phone, items) // identity from the token, phone from the account
 	if _, err := o.ComputeTotal(); err != nil {
 		app.handleError(w, r, err)
 		return
@@ -114,15 +118,19 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 	writeJSON(w, http.StatusCreated, envelope{"data": o})
 }
 
-// @Summary      Fetch one order
-// @Description  Never cached (Cache-Control: no-store).
-// @Tags         orders
-// @Produce      json
-// @Param        id   path      string  true  "Order ID"  example(o-1a2b)
-// @Success      200  {object}  OrderResponse
-// @Failure      404  {object}  ErrorResponse  "No such order, or malformed id"
-// @Failure      500  {object}  ErrorResponse
-// @Router       /v1/orders/{id} [get]
+// showOrder: GET /v1/orders/{id}
+//
+// NOTE: still public today. Day 62 protects it and adds the ownership check.
+//
+//	@Summary		Fetch one order
+//	@Description	Never cached (Cache-Control: no-store).
+//	@Tags			orders
+//	@Produce		json
+//	@Param			id	path		string	true	"Order ID"	example(o-1a2b)
+//	@Success		200	{object}	OrderResponse
+//	@Failure		404	{object}	ErrorResponse	"No such order, or malformed id"
+//	@Failure		500	{object}	ErrorResponse
+//	@Router			/v1/orders/{id} [get]
 func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {
@@ -139,20 +147,27 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, envelope{"data": o})
 }
-// @Summary      Advance an order's status
-// @Description  Only "status" is accepted. An order may only move one step forward.
-// @Tags         orders
-// @Accept       json
-// @Produce      json
-// @Param        id      path      string              true  "Order ID"
-// @Param        status  body      updateOrderRequest  true  "New status"
-// @Success      200     {object}  OrderResponse
-// @Failure      400     {object}  ErrorResponse  "Malformed JSON or unknown field"
-// @Failure      404     {object}  ErrorResponse  "No such order"
-// @Failure      409     {object}  ErrorResponse  "Transition not allowed"
-// @Failure      422     {object}  ErrorResponse  "status missing or not a valid status"
-// @Failure      500     {object}  ErrorResponse
-// @Router       /v1/orders/{id} [patch]
+
+// updateOrder: PATCH /v1/orders/{id}
+//
+// NOTE: any logged-in user can still change any order today. Day 62 closes that.
+//
+//	@Summary		Advance an order's status
+//	@Description	Only "status" is accepted. An order may only move one step forward.
+//	@Tags			orders
+//	@Security		BearerAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string				true	"Order ID"
+//	@Param			status	body		updateOrderRequest	true	"New status"
+//	@Success		200		{object}	OrderResponse
+//	@Failure		400		{object}	ErrorResponse	"Malformed JSON or unknown field"
+//	@Failure		401		{object}	ErrorResponse	"Missing, invalid or expired access token"
+//	@Failure		404		{object}	ErrorResponse	"No such order"
+//	@Failure		409		{object}	ErrorResponse	"Transition not allowed"
+//	@Failure		422		{object}	ErrorResponse	"status missing or not a valid status"
+//	@Failure		500		{object}	ErrorResponse
+//	@Router			/v1/orders/{id} [patch]
 func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {
@@ -160,11 +175,8 @@ func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
 	var in updateOrderRequest
-	dec := json.NewDecoder(r.Body)
-	dec.DisallowUnknownFields()
-	if err := dec.Decode(&in); err != nil {
+	if err := readJSON(w, r, &in); err != nil {
 		app.badRequest(w, "malformed JSON body")
 		return
 	}
@@ -178,13 +190,13 @@ func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 
 	next, err := order.ParseStatus(*in.Status) // safe: Validate already accepted it
 	if err != nil {
-		app.handleError(w,r, err)
+		app.handleError(w, r, err)
 		return
 	}
 
 	o, err := app.orders.UpdateStatus(id, next)
 	if err != nil {
-		app.handleError(w, r, err) // 404 or 409 or 500, decided in ONE place
+		app.handleError(w, r, err)
 		return
 	}
 

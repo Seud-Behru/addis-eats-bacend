@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/auth"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -20,8 +21,18 @@ type contextKey string
 
 const (
 	requestIDKey contextKey = "requestID"
-	loggerKey    contextKey = "logger" // NEW
+	loggerKey    contextKey = "logger"
+	userKey      contextKey = "claims"      // NEW: the verified token claims
+	metaKey      contextKey = "requestMeta" // NEW: lets inner middleware talk to logRequest
 )
+
+// requestMeta is shared BY POINTER. logRequest is OUTSIDE requireAuth, so it
+// cannot see the claims requireAuth puts in a new request. Instead logRequest
+// plants this struct, requireAuth fills it in, and logRequest reads it after
+// the handler returns.
+type requestMeta struct {
+	userID string
+}
 
 // loggerFrom returns the request-scoped logger. It NEVER returns nil:
 // a logging bug must not be the thing that takes the server down.
@@ -31,6 +42,7 @@ func loggerFrom(r *http.Request) *slog.Logger {
 	}
 	return slog.Default()
 }
+
 // middleware is the whole pattern: take a handler, return a handler.
 type middleware func(http.Handler) http.Handler
 
@@ -75,6 +87,7 @@ func (app *application) recoverPanic(next http.Handler) http.Handler {
 		next.ServeHTTP(w, r)
 	})
 }
+
 // ---------- 2. requestID ----------
 
 func (app *application) requestID(next http.Handler) http.Handler {
@@ -88,7 +101,7 @@ func (app *application) requestID(next http.Handler) http.Handler {
 
 		w.Header().Set("X-Request-Id", id)
 
-	   		// With returns a NEW logger; every line it writes carries request_id.
+		// With returns a NEW logger; every line it writes carries request_id.
 		reqLogger := app.logger.With("request_id", id)
 
 		ctx := context.WithValue(r.Context(), requestIDKey, id)
@@ -123,8 +136,8 @@ func cleanRequestID(raw string) string {
 // so wrap it and remember. Embedding promotes Header() and Write() for free.
 type statusWriter struct {
 	http.ResponseWriter // embedded interface
-	status  int
-	written int // bytes sent in the body
+	status              int
+	written             int // bytes sent in the body
 }
 
 func (w *statusWriter) WriteHeader(code int) {
@@ -143,23 +156,31 @@ func (app *application) logRequest(next http.Handler) http.Handler {
 		start := time.Now()
 		sw := &statusWriter{ResponseWriter: w, status: http.StatusOK}
 
+		meta := &requestMeta{}
+		r = r.WithContext(context.WithValue(r.Context(), metaKey, meta))
+
 		next.ServeHTTP(sw, r)
 
-		// A platform pings /health every few seconds: log it at Debug, not Info.
 		level := slog.LevelInfo
 		if r.URL.Path == "/health" {
 			level = slog.LevelDebug
 		}
 
-		// request_id is NOT listed here: the derived logger already carries it.
-		loggerFrom(r).Log(r.Context(), level, "request completed",
+		attrs := []any{
 			"method", r.Method,
 			"path", r.URL.Path,
 			"status", sw.status,
-			"duration_ms", time.Since(start).Milliseconds(), // a NUMBER a dashboard can average
-			"bytes", sw.written)
+			"duration_ms", time.Since(start).Milliseconds(),
+			"bytes", sw.written,
+		}
+		if meta.userID != "" { // only authenticated requests have one
+			attrs = append(attrs, "user_id", meta.userID)
+		}
+
+		loggerFrom(r).Log(r.Context(), level, "request completed", attrs...)
 	})
 }
+
 // ---------- 4. secureHeaders ----------
 
 // A plain function (no app needed). Headers MUST be set before next runs,
@@ -199,4 +220,44 @@ func (app *application) enableCORS(next http.Handler) http.Handler {
 
 		next.ServeHTTP(w, r)
 	})
+}
+
+// ---------- requireAuth: fills the slot Day 59 left open ----------
+
+// requireAuth is the first middleware that REFUSES a request (the third kind:
+// short-circuit). Applied per route, never globally, so GET /v1/dishes stays public.
+func (app *application) requireAuth(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		// a cache must never serve one user's response to another
+		w.Header().Add("Vary", "Authorization")
+
+		raw, ok := strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")
+		if !ok || raw == "" {
+			app.invalidToken(w)
+			return // next NEVER runs
+		}
+
+		claims, err := app.auth.Verify(raw)
+		if err != nil {
+			app.invalidToken(w) // same 401, same body, whatever went wrong
+			return
+		}
+
+		// tell the outer logRequest who this was (it prints after we return)
+		if meta, ok := r.Context().Value(metaKey).(*requestMeta); ok {
+			meta.userID = claims.Subject
+		}
+
+		// downstream: the verified identity, and a logger that carries user_id
+		ctx := context.WithValue(r.Context(), userKey, claims)
+		ctx = context.WithValue(ctx, loggerKey, loggerFrom(r).With("user_id", claims.Subject))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
+
+// claimsFrom returns the verified claims, or nil when the route has no
+// requireAuth (a wiring bug the caller must fail closed on).
+func claimsFrom(r *http.Request) *auth.Claims {
+	claims, _ := r.Context().Value(userKey).(*auth.Claims)
+	return claims
 }

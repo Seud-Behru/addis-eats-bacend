@@ -13,12 +13,16 @@ func (app *application) routes() http.Handler {
 	mux.HandleFunc("GET /v1/dishes", app.listDishes)
 	mux.HandleFunc("GET /v1/dishes/{id}", app.showDish)
 
-	// orders
-	mux.HandleFunc("POST /v1/orders", app.createOrder)
-	mux.HandleFunc("GET /v1/orders/{id}", app.showOrder) // was "GET/orders/{id}" — missing space
-	mux.HandleFunc("PATCH /v1/orders/{id}", app.updateOrder)
+	// auth
+	mux.HandleFunc("POST /v1/auth/login", app.login)
+	mux.HandleFunc("POST /v1/auth/refresh", app.refresh)
 
-		mux.HandleFunc("/", app.notFoundRoute)
+	// orders
+	mux.Handle("POST /v1/orders", app.requireAuth(http.HandlerFunc(app.createOrder)))
+	mux.HandleFunc("GET /v1/orders/{id}", app.showOrder) // stays public until Day 62
+	mux.Handle("PATCH /v1/orders/{id}", app.requireAuth(http.HandlerFunc(app.updateOrder)))
+
+	mux.HandleFunc("/", app.notFoundRoute)
 
 	// MIDDLEWARE ORDER (first = outermost = runs first on the way in):
 	//  1. recoverPanic  NON-NEGOTIABLE: must catch a panic from any wrapper below it

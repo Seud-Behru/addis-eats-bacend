@@ -14,15 +14,19 @@ var (
 
 type Order struct {
 	ID          string      `json:"id"`
+	UserID      string      `json:"user_id"`              // NEW: who placed it (from the token)
+	CourierID   string      `json:"courier_id,omitempty"` // NEW: assigned courier (used from Day 62)
 	Area        string      `json:"area"`
 	Phone       string      `json:"phone"`
 	Items       []menu.Dish `json:"items"`
-    Status      Status      `json:"status" swaggertype:"string" enums:"placed,accepted,cooking,on_the_way,delivered"`
+	Status      Status      `json:"status" swaggertype:"string" enums:"placed,accepted,cooking,on_the_way,delivered"`
 	TotalSantim int         `json:"total_santim"` // Money remains integer santim across calculation and output
 	PlacedAt    time.Time   `json:"placed_at"`
 }
-func New(area, phone string, items []menu.Dish) Order {
+
+func New(userID, area, phone string, items []menu.Dish) Order { // userID is NEW
 	return Order{
+		UserID: userID,
 		Area:   area,
 		Phone:  phone,
 		Items:  items,
