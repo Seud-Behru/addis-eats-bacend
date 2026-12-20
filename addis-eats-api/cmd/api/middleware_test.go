@@ -9,7 +9,7 @@ import (
 )
 
 // newTestApp: logs go to io.Discard so test output stays clean.
- func newTestApp() *application {
+func newTestApp() *application {
 	return &application{
 		logger: slog.New(slog.NewTextHandler(io.Discard, nil)), // was log.New(io.Discard, "", 0)
 		config: config{origins: []string{"http://localhost:3000"}},
