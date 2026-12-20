@@ -24,7 +24,7 @@ type SMTPNotifier struct {
 	render func(Notification) ([]byte, error)
 }
 
-func NewSMTPNotifier(cfg SMTPConfig) (*SMTPNotifier, error) {
+func NewSMTPNotifier(cfg SMTPConfig, tmpl *Templates) (*SMTPNotifier, error) {
 	if cfg.Host == "" {
 		cfg.Host = "localhost"
 	}
@@ -34,7 +34,20 @@ func NewSMTPNotifier(cfg SMTPConfig) (*SMTPNotifier, error) {
 	if cfg.From == "" {
 		cfg.From = "no-reply@addiseats.local"
 	}
-	return &SMTPNotifier{cfg: cfg}, nil
+	if tmpl == nil {
+		var err error
+		tmpl, err = NewTemplates()
+		if err != nil {
+			return nil, err
+		}
+	}
+	from := cfg.From
+	return &SMTPNotifier{
+		cfg: cfg,
+		render: func(n Notification) ([]byte, error) {
+			return tmpl.RenderMIME(from, n)
+		},
+	}, nil
 }
 
 func (s *SMTPNotifier) Send(ctx context.Context, n Notification) error {

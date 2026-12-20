@@ -1,0 +1,29 @@
+{{define "subject"}}Addis Eats — ትዕዛዝዎ {{.OrderID}} ተረጋግጧል (Order Confirmed){{end}}
+
+{{define "plain"}}ሰላም {{.UserID}},
+
+ትዕዛዝዎ ({{.OrderID}}) በተሳካ ሁኔታ ተቀብለናል።
+Order ID: {{.OrderID}}
+Delivery Area: {{.Area}}
+Total: {{.TotalETB}} ETB
+Status: {{.Status}}
+
+እናመሰግናለን — Addis Eats
+{{end}}
+
+{{define "html"}}<!DOCTYPE html>
+<html lang="am">
+<head><meta charset="UTF-8"></head>
+<body>
+  <h2>Addis Eats — ትዕዛዝዎ ተረጋግጧል</h2>
+  <p>ትዕዛዝዎ በተሳካ ሁኔታ ተቀብለናል።</p>
+  <ul>
+    <li><strong>Order ID:</strong> {{.OrderID}}</li>
+    <li><strong>Delivery Area:</strong> {{.Area}}</li>
+    <li><strong>Total:</strong> {{.TotalETB}} ETB</li>
+    <li><strong>Status:</strong> {{.Status}}</li>
+  </ul>
+  <p>እናመሰግናለን!</p>
+</body>
+</html>
+{{end}}
