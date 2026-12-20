@@ -145,3 +145,7 @@ func (app *application) limitWith(lim *ipLimiter, next http.Handler) http.Handle
 func (app *application) rateLimit(next http.Handler) http.Handler {
 	return app.limitWith(app.globalLimiter, next)
 }
+
+func (app *application) rateLimitAuth(next http.Handler) http.Handler {
+	return app.limitWith(app.authLimiter, next)
+}

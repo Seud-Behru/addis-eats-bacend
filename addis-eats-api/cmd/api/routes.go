@@ -21,8 +21,8 @@ func (app *application) routes() http.Handler {
 	mux.HandleFunc("GET /health", app.health)
 
 	// auth
-	mux.HandleFunc("POST /v1/auth/login", app.login)
-	mux.HandleFunc("POST /v1/auth/refresh", app.refresh)
+	mux.Handle("POST /v1/auth/login", app.rateLimitAuth(http.HandlerFunc(app.login)))
+	mux.Handle("POST /v1/auth/refresh", app.rateLimitAuth(http.HandlerFunc(app.refresh)))
 
 	// dishes — plural noun, never a verb
 	mux.HandleFunc("GET /v1/dishes", app.listDishes)
