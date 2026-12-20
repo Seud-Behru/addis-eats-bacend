@@ -73,6 +73,15 @@ func etagMatches(header, etag string) bool {
 func writeError(w http.ResponseWriter, status int, msg string) {
 	writeJSON(w, status, envelope{"error": map[string]any{"message": msg}})
 }
+
+// readJSON decodes a request body with the Day 54 safeguards:
+// 1 MB cap and no unknown fields.
+func readJSON(w http.ResponseWriter, r *http.Request, dst any) error {
+	r.Body = http.MaxBytesReader(w, r.Body, 1_048_576)
+	dec := json.NewDecoder(r.Body)
+	dec.DisallowUnknownFields()
+	return dec.Decode(dst)
+}
 func readID(r *http.Request) (string, error) {
 	id := r.PathValue("id")
 

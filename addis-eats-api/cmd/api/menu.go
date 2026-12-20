@@ -5,30 +5,30 @@ import (
 	"net/http"
 )
 
-// @Summary      Health check
-// @Description  Liveness probe for platforms and load balancers. Not versioned.
-// @Tags         system
-// @Produce      plain
-// @Success      200  {string}  string  "ok"
-// @Router       /health [get]
+// @Summary		Health check
+// @Description	Liveness probe for platforms and load balancers. Not versioned.
+// @Tags			system
+// @Produce		plain
+// @Success		200	{string}	string	"ok"
+// @Router			/health [get]
 func (app *application) health(w http.ResponseWriter, r *http.Request) {
 	w.Write([]byte("ok"))
 }
 
-// @Summary      List dishes
-// @Description  Returns one page of dishes, optionally filtered by fasting status.
-// @Description  limit defaults to 20 and is clamped to 100. The response carries
-// @Description  Cache-Control and an ETag; send If-None-Match to receive 304.
-// @Tags         dishes
-// @Produce      json
-// @Param        fasting  query     bool    false  "Only fasting (true) or non-fasting (false) dishes"
-// @Param        sort     query     string  false  "Sort order"  Enums(name,-name,price,-price)  default(name)
-// @Param        page     query     int     false  "Page number"  default(1)  minimum(1)
-// @Param        limit    query     int     false  "Page size"    default(20)  minimum(1)  maximum(100)
-// @Success      200  {object}  DishListResponse
-// @Failure      400  {object}  ErrorResponse  "Unusable page, limit, sort or fasting value"
-// @Failure      500  {object}  ErrorResponse
-// @Router       /v1/dishes [get]
+// @Summary		List dishes
+// @Description	Returns one page of dishes, optionally filtered by fasting status.
+// @Description	limit defaults to 20 and is clamped to 100. The response carries
+// @Description	Cache-Control and an ETag; send If-None-Match to receive 304.
+// @Tags			dishes
+// @Produce		json
+// @Param			fasting	query		bool	false	"Only fasting (true) or non-fasting (false) dishes"
+// @Param			sort	query		string	false	"Sort order"	Enums(name,-name,price,-price)	default(name)
+// @Param			page	query		int		false	"Page number"	default(1)						minimum(1)
+// @Param			limit	query		int		false	"Page size"		default(20)						minimum(1)	maximum(100)
+// @Success		200		{object}	DishListResponse
+// @Failure		400		{object}	ErrorResponse	"Unusable page, limit, sort or fasting value"
+// @Failure		500		{object}	ErrorResponse
+// @Router			/v1/dishes [get]
 func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 
@@ -84,14 +84,15 @@ func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 }
 
 // showDish returns one dish by ID: GET /v1/dishes/{id}
-// @Summary      Fetch one dish
-// @Tags         dishes
-// @Produce      json
-// @Param        id   path      string  true  "Dish ID"  example(d1)
-// @Success      200  {object}  DishResponse
-// @Failure      404  {object}  ErrorResponse  "No such dish, or malformed id"
-// @Failure      500  {object}  ErrorResponse
-// @Router       /v1/dishes/{id} [get]
+//
+//	@Summary	Fetch one dish
+//	@Tags		dishes
+//	@Produce	json
+//	@Param		id	path		string	true	"Dish ID"	example(d1)
+//	@Success	200	{object}	DishResponse
+//	@Failure	404	{object}	ErrorResponse	"No such dish, or malformed id"
+//	@Failure	500	{object}	ErrorResponse
+//	@Router		/v1/dishes/{id} [get]
 func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 	id, err := readID(r)
 	if err != nil {

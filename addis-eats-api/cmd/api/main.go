@@ -1,8 +1,10 @@
 package main
 
 import (
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/auth"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/user"
 	"log"
 	"log/slog"
 	"net/http"
@@ -17,31 +19,39 @@ import (
 var version = "dev"
 
 type config struct {
-	addr    string   // listen address
-	env     string   // "development" or anything else (= production)
-	origins []string // allowed CORS origins
+	addr      string   // listen address
+	env       string   // "development" or anything else (= production)
+	origins   []string // allowed CORS origins
+	jwtSecret string   // NEW: signs and verifies access tokens. NEVER logged.
 }
 
 type application struct {
 	config config
-	logger *slog.Logger // was *log.Logger
+	logger *slog.Logger
 	dishes menu.DishReader
 	orders order.Store
+	users  user.Store         // NEW
+	auth   *auth.Service      // NEW: signs and verifies access tokens
+	tokens *auth.RefreshStore // NEW: refresh tokens (stored hashed)
 }
 
-// @title        Addis Eats API
-// @version      1.0
-// @description  Food delivery API for Addis Ababa.
-// @host         localhost:8080
-// @BasePath     /
+// @title						Addis Eats API
+// @version					1.0
+// @description				Food delivery API for Addis Ababa.
+// @host						localhost:8080
+// @BasePath					/
+// @securityDefinitions.apikey	BearerAuth
+// @in							header
+// @name						Authorization
+// @description				Type "Bearer" followed by a space and the access token.
 func main() {
 	cfg := config{
-		addr:    getEnv("API_ADDR", ":8080"),
-		env:     getEnv("APP_ENV", "development"),
-		origins: readOrigins(),
+		addr:      getEnv("API_ADDR", ":8080"),
+		env:       getEnv("APP_ENV", "development"),
+		origins:   readOrigins(),
+		jwtSecret: os.Getenv("JWT_SECRET"),
 	}
 
-	// One stream (stdout), one if statement. The environment decides the format.
 	var handler slog.Handler
 	if cfg.env == "development" {
 		handler = slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{Level: slog.LevelDebug})
@@ -50,29 +60,43 @@ func main() {
 	}
 	logger := slog.New(handler)
 
+	// Refuse to start without a strong secret. (Say what is wrong, never print the secret.)
+	if len(cfg.jwtSecret) < 32 {
+		logger.Error("JWT_SECRET must be set and at least 32 characters long")
+		os.Exit(1)
+	}
+
+	users, err := user.NewMemoryStore() // seeds three demo users
+	if err != nil {
+		logger.Error("seeding users failed", "err", err)
+		os.Exit(1)
+	}
+	tokens := auth.NewRefreshStore()
+
 	app := &application{
 		config: cfg,
 		logger: logger,
 		dishes: menu.NewMemoryStore(),
 		orders: order.NewMemoryStore(),
+		users:  users,
+		auth:   auth.NewService(cfg.jwtSecret, tokens),
+		tokens: tokens,
 	}
 
 	srv := &http.Server{
 		Addr:         cfg.addr,
 		Handler:      app.routes(),
-		ErrorLog:     slog.NewLogLogger(handler, slog.LevelError), // net/http's own errors use slog too
+		ErrorLog:     slog.NewLogLogger(handler, slog.LevelError),
 		ReadTimeout:  5 * time.Second,
 		WriteTimeout: 10 * time.Second,
 		IdleTimeout:  time.Minute,
 	}
 
-	// Constant message, detail in attributes. Never log the whole config struct.
 	logger.Info("starting server",
 		"addr", cfg.addr,
 		"env", cfg.env,
 		"version", version)
 
-	// A server that cannot bind its port must exit non-zero: log.Fatal stays.
 	log.Fatal(srv.ListenAndServe())
 }
 

@@ -5,6 +5,7 @@ import (
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/delivery"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/user"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
 	"net/http"
 	"runtime/debug"
@@ -44,9 +45,21 @@ func (app *application) failedValidation(w http.ResponseWriter, fields map[strin
 	})
 }
 
+// invalidCredentials: a failed LOGIN or REFRESH. Always the same status and body.
+func (app *application) invalidCredentials(w http.ResponseWriter) {
+	writeError(w, http.StatusUnauthorized, "invalid credentials")
+}
+
+// invalidToken: a missing, malformed, expired or forged access token.
+// Same 401 and same body for every cause, so an attacker cannot narrow it down.
+func (app *application) invalidToken(w http.ResponseWriter) {
+	w.Header().Set("WWW-Authenticate", "Bearer")
+	writeError(w, http.StatusUnauthorized, "invalid or missing authentication token")
+}
+
 // handleError is the ONE place an error value becomes an HTTP status.
 // 4xx = the client's problem (not logged); 5xx = ours (logged).
-func (app *application) handleError(w http.ResponseWriter,r *http.Request, err error) {
+func (app *application) handleError(w http.ResponseWriter, r *http.Request, err error) {
 	var vErr *validator.Error
 
 	switch {
@@ -62,6 +75,8 @@ func (app *application) handleError(w http.ResponseWriter,r *http.Request, err e
 		app.notFound(w, "order not found") // 404
 	case errors.Is(err, order.ErrIllegalTransition):
 		app.conflict(w, "that transition is not allowed") // 409
+	case errors.Is(err, user.ErrNotFound):
+		app.invalidToken(w) // a valid token for an account that no longer exists
 	default:
 		app.serverError(w, r, err) // 500 — an unmapped error is loud, never silent
 	}
