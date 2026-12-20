@@ -28,7 +28,7 @@ type config struct {
 type application struct {
 	config config
 	logger *slog.Logger
-	dishes menu.DishReader
+	dishes menu.DishStore
 	orders order.Store
 	users  user.Store         // NEW
 	auth   *auth.Service      // NEW: signs and verifies access tokens

@@ -33,6 +33,36 @@ List dishes (a collection, never unbounded).
 - `304` -> `If-None-Match` matched
 - `404` -> no such dish, or malformed id
 
+### POST /v1/dishes
+Requires `Authorization: Bearer <access_token>` (role: `restaurant`).
+Body: `{ "name": string, "price_santim": int, "is_fasting": bool, "note": string? }`
+- `restaurant_id` is taken from the token, never the request body.
+- `price_santim`: > 0, <= 500000 (5,000.00 ETB), multiple of 25.
+- `201` -> `{ data: Dish }`, header `Location: /v1/dishes/{id}`
+- `400` -> malformed JSON or unknown field
+- `401` -> missing, invalid or expired access token (`WWW-Authenticate: Bearer`)
+- `403` -> caller is not a `restaurant`
+- `422` -> `{ error: { message, fields } }`
+
+### PATCH /v1/dishes/{id}
+Requires `Authorization: Bearer <access_token>` (role: `restaurant`).
+Body: pointer fields (`name?`, `price_santim?`, `is_fasting?`, `note?`); at least one field must be provided.
+- `200` -> `{ data: Dish }`
+- `400` -> malformed JSON or unknown field
+- `401` -> missing, invalid or expired access token (`WWW-Authenticate: Bearer`)
+- `403` -> caller is not a `restaurant`
+- `404` -> no such dish, or dish belongs to another restaurant
+- `422` -> `{ error: { message, fields } }`
+
+### GET /v1/orders
+Requires `Authorization: Bearer <access_token>` (any role).
+Query: `status` (optional), `page` (default 1), `limit` (default 20, max 100).
+- Scoped by the token's role (`customer`: own orders; `restaurant`: orders containing its dishes; `courier`: assigned orders). Query parameters such as `?user_id=` have no effect.
+- `200` -> `{ data: [Order], meta: { page, limit, total, pages } }`
+- `400` -> unusable `page`, `limit`, or `status`
+- `401` -> missing, invalid or expired access token (`WWW-Authenticate: Bearer`)
+- `403` -> unknown role
+
 ### POST /v1/auth/login
 Body: `{ "phone": string, "password": string }`
 - Phone is normalised first (`+251911223344` and `0911 22 33 44` become `0911223344`), then must match `0[79]` + 8 digits.
@@ -49,7 +79,7 @@ Body: `{ "refresh_token": string }`
 - `422` -> `refresh_token` missing
 
 ### POST /v1/orders
-Requires `Authorization: Bearer <access_token>`.
+Requires `Authorization: Bearer <access_token>` (role: `customer`).
 Body: `{ "area": string, "dish_ids": [string] }`
 - Order `user_id` and `phone` come from the authenticated user's account, never the request body.
 - `area` must be a served area (Bole, Kazanchis, Piassa, Megenagna). Surrounding spaces are trimmed.
@@ -58,6 +88,7 @@ Body: `{ "area": string, "dish_ids": [string] }`
 - `201` -> `{ data: Order }`, header `Location: /v1/orders/{id}`
 - `400` -> body is not valid JSON, has unknown fields, or is over 1 MB
 - `401` -> missing, invalid or expired access token (`WWW-Authenticate: Bearer`)
+- `403` -> caller is not a `customer`
 - `422` -> `{ error: { message, fields: { area?, dish_ids? } } }` — every failing field at once; includes unknown dish ids and unserved areas
 
 ### PATCH /v1/orders/{id}
@@ -65,18 +96,41 @@ Requires `Authorization: Bearer <access_token>`.
 - `200` -> `{ data: Order }`
 - `400` -> bad JSON or unknown field
 - `401` -> missing, invalid or expired access token (`WWW-Authenticate: Bearer`)
-- `404` -> no such order
-- `409` -> transition not allowed
-- `422` -> `status` missing or not one of the five valid values
+- `403` -> caller may view the order but cannot perform this status transition (customers may only `cancelled`; restaurants `accepted`, `cooking`, `cancelled`; couriers `on_the_way`, `delivered`)
+- `404` -> no such order, or caller does not have access to this order
+- `409` -> transition not allowed by the order state machine
+- `422` -> `status` missing or not one of the valid values (`placed`, `accepted`, `cooking`, `on_the_way`, `delivered`, `cancelled`)
+
 ### GET /v1/orders/{id}
+Requires `Authorization: Bearer <access_token>`.
 - `200` -> `{ data: Order }` (`Cache-Control: no-store`)
-- `404` -> no such order, or malformed id
+- `401` -> missing, invalid or expired access token (`WWW-Authenticate: Bearer`)
+- `404` -> no such order, malformed id, or caller does not have access to this order
 ## Authentication
 - **Flow:** `POST /v1/auth/login` (phone + password) returns an access token (JWT, HS256, **15 minutes**) and an opaque refresh token (**7 days**, single use, stored hashed). Send the access token as `Authorization: Bearer <token>`. When it expires, `POST /v1/auth/refresh` returns a new pair and destroys the old refresh token.
-- **Protected today:** `POST /v1/orders` and `PATCH /v1/orders/{id}`. Everything else is public until Day 62.
+- **Protected:** `POST /v1/dishes`, `PATCH /v1/dishes/{id}`, `GET /v1/orders`, `POST /v1/orders`, `GET /v1/orders/{id}`, and `PATCH /v1/orders/{id}`. Public routes: `GET /health`, `POST /v1/auth/login`, `POST /v1/auth/refresh`, `GET /v1/dishes`, `GET /v1/dishes/{id}`.
 - **Orders** are placed for the logged-in user. `POST /v1/orders` no longer accepts `phone`; the order's phone comes from the account.
 - **Failures:** every bad or missing access token gets the same `401`. An unknown phone and a wrong password get the same `401`, body and timing.
 - **Where a client keeps the tokens (trade-off):** access token in memory, refresh token in `localStorage` (the common compromise). An XSS on the frontend would expose the refresh token and so give ongoing access until it rotates or expires; we accept that and limit it with a 15-minute access token and single-use rotation.
-- **Revocation:** logging out will delete the refresh token. An already-issued access token stays valid for up to 15 minutes. That is the cost of stateless tokens.
+- **Revocation & stale-role window:** logging out will delete the refresh token. An already-issued access token stays valid for up to 15 minutes; similarly, a role revoked or changed mid-token stays honoured until the 15-minute access token expires. That is the cost of stateless tokens.
 - **Demo users (development only, seeded at startup; no registration yet):** Almaz (customer) `0911223344` / `almaz-password-1`, Dawit (courier) `0712345678` / `dawit-password-1`, Kategna (restaurant) `0922334455` / `kategna-password-1`.
 - **Config:** `JWT_SECRET` (required, at least 32 characters).
+
+## Authorisation & Permission Matrix
+
+| Endpoint | Unauthenticated | Customer | Courier | Restaurant |
+|---|---|---|---|---|
+| `GET /health` | 200 | 200 | 200 | 200 |
+| `POST /v1/auth/login` | 200 | 200 | 200 | 200 |
+| `POST /v1/auth/refresh` | 200 | 200 | 200 | 200 |
+| `GET /v1/dishes` | 200 | 200 | 200 | 200 |
+| `GET /v1/dishes/{id}` | 200 | 200 | 200 | 200 |
+| `POST /v1/dishes` | 401 | 403 | 403 | 201 (own) |
+| `PATCH /v1/dishes/{id}` | 401 | 403 | 403 | 200 (own) / 404 (other) |
+| `GET /v1/orders` | 401 | 200 (own) | 200 (assigned) | 200 (for own dishes) |
+| `POST /v1/orders` | 401 | 201 (own) | 403 | 403 |
+| `GET /v1/orders/{id}` | 401 | 200 (own) / 404 (other) | 200 (assigned) / 404 (other) | 200 (own dishes) / 404 (other) |
+| `PATCH /v1/orders/{id}` | 401 | 200 (`cancelled` on own) / 403 (other status) / 404 (other) | 200 (`on_the_way`/`delivered` on assigned) / 403 / 404 | 200 (`accepted`/`cooking`/`cancelled` on own dishes) / 403 / 404 |
+
+- **404 for objects, 403 for routes:** A caller with the wrong role for a route gets `403 Forbidden`. A caller with the right role accessing an object they do not own (another user's order or another restaurant's dish) gets `404 Not Found` with the exact same body as a genuinely missing ID so attackers cannot probe whether an ID exists. If a caller *may* view an order but *may not* perform the requested status transition, the server returns `403 Forbidden` (and `409 Conflict` when the domain state machine forbids the transition).
+- **Swagger UI exposure:** Generated OpenAPI docs (`docs/`) are kept in the repository for local development and tooling, and Swagger UI is not mounted on the production HTTP server so internal route schemas are not exposed unauthenticated.

@@ -2,8 +2,65 @@ package main
 
 import (
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
 	"net/http"
+	"strings"
 )
+
+const maxDishPriceSantim = 500_000 // 5,000.00 ETB
+
+func checkDishPrice(v *validator.Validator, price int) {
+	v.Check(price > 0, "price_santim", "must be greater than zero")
+	v.Check(price <= maxDishPriceSantim, "price_santim", "must not exceed 500000 santim")
+	v.Check(price%25 == 0, "price_santim", "must be a multiple of 25 santim")
+}
+
+type createDishRequest struct {
+	Name        string `json:"name"`
+	PriceSantim int    `json:"price_santim"`
+	IsFasting   bool   `json:"is_fasting"`
+	Note        string `json:"note"`
+}
+
+func (in *createDishRequest) normalise() {
+	in.Name = strings.TrimSpace(in.Name)
+	in.Note = strings.TrimSpace(in.Note)
+}
+
+func (in *createDishRequest) Validate(v *validator.Validator) {
+	v.Check(in.Name != "", "name", "must be provided")
+	v.Check(len(in.Name) <= 80, "name", "must not exceed 80 characters")
+	checkDishPrice(v, in.PriceSantim)
+	v.Check(len(in.Note) <= 200, "note", "must not exceed 200 characters")
+}
+
+type updateDishRequest struct {
+	Name        *string `json:"name"`
+	PriceSantim *int    `json:"price_santim"`
+	IsFasting   *bool   `json:"is_fasting"`
+	Note        *string `json:"note"`
+}
+
+func (in *updateDishRequest) Validate(v *validator.Validator) {
+	if in.Name == nil && in.PriceSantim == nil && in.IsFasting == nil && in.Note == nil {
+		v.AddError("dish", "at least one field must be provided")
+		return
+	}
+	if in.Name != nil {
+		name := strings.TrimSpace(*in.Name)
+		in.Name = &name
+		v.Check(name != "", "name", "must not be empty")
+		v.Check(len(name) <= 80, "name", "must not exceed 80 characters")
+	}
+	if in.PriceSantim != nil {
+		checkDishPrice(v, *in.PriceSantim)
+	}
+	if in.Note != nil {
+		note := strings.TrimSpace(*in.Note)
+		in.Note = &note
+		v.Check(len(note) <= 200, "note", "must not exceed 200 characters")
+	}
+}
 
 // @Summary		Health check
 // @Description	Liveness probe for platforms and load balancers. Not versioned.
@@ -32,18 +89,11 @@ func (app *application) health(w http.ResponseWriter, r *http.Request) {
 func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 
-	page, err := readInt(qs, "page", 1)
-	if err != nil || page < 1 {
-		app.badRequest(w, "page must be a positive number")
+	page, limit, msg := readPage(qs)
+	if msg != "" {
+		app.badRequest(w, msg)
 		return
 	}
-
-	limit, err := readInt(qs, "limit", 20)
-	if err != nil || limit < 1 {
-		app.badRequest(w, "limit must be a positive number")
-		return
-	}
-	limit = min(limit, 100) // clamp, never refuse silently
 
 	sort, ok := readSort(qs, menu.SortFields, "name")
 	if !ok {
@@ -70,12 +120,7 @@ func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 
 	body := envelope{
 		"data": dishes,
-		"meta": envelope{
-			"page":  page,
-			"limit": limit,
-			"total": total,
-			"pages": (total + limit - 1) / limit,
-		},
+		"meta": pageMeta(page, limit, total),
 	}
 
 	if err := writeCachedJSON(w, r, body, "public, max-age=60"); err != nil {
@@ -109,4 +154,133 @@ func (app *application) showDish(w http.ResponseWriter, r *http.Request) {
 	if err := writeCachedJSON(w, r, envelope{"data": dish}, "public, max-age=60"); err != nil {
 		app.serverError(w, r, err)
 	}
+}
+
+// createDish: POST /v1/dishes
+//
+//	@Summary		Create a dish
+//	@Description	Creates a new dish owned by the authenticated restaurant.
+//	@Tags			dishes
+//	@Security		BearerAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			dish	body		createDishRequest	true	"Dish to create"
+//	@Success		201		{object}	DishResponse		"Created; Location header points at the dish"
+//	@Failure		400		{object}	ErrorResponse		"Malformed JSON or unknown field"
+//	@Failure		401		{object}	ErrorResponse		"Missing, invalid or expired access token"
+//	@Failure		403		{object}	ErrorResponse		"Caller is not a restaurant"
+//	@Failure		422		{object}	ErrorResponse		"Validation failed"
+//	@Failure		500		{object}	ErrorResponse
+//	@Router			/v1/dishes [post]
+func (app *application) createDish(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFrom(r)
+	if claims == nil {
+		app.invalidToken(w)
+		return
+	}
+
+	var in createDishRequest
+	if err := readJSON(w, r, &in); err != nil {
+		app.badRequest(w, "malformed JSON body")
+		return
+	}
+
+	in.normalise()
+	v := validator.New()
+	in.Validate(v)
+	if !v.Valid() {
+		app.failedValidation(w, v.Errors)
+		return
+	}
+
+	d := menu.Dish{
+		RestaurantID: claims.Subject,
+		Name:         in.Name,
+		PriceSantim:  in.PriceSantim,
+		IsFasting:    in.IsFasting,
+		Note:         in.Note,
+	}
+	if err := app.dishes.Create(&d); err != nil {
+		app.serverError(w, r, err)
+		return
+	}
+
+	w.Header().Set("Location", "/v1/dishes/"+d.ID)
+	writeJSON(w, http.StatusCreated, envelope{"data": d})
+}
+
+// updateDish: PATCH /v1/dishes/{id}
+//
+//	@Summary		Update a dish
+//	@Description	Updates one or more fields of a dish owned by the authenticated restaurant.
+//	@Tags			dishes
+//	@Security		BearerAuth
+//	@Accept			json
+//	@Produce		json
+//	@Param			id		path		string				true	"Dish ID"
+//	@Param			dish	body		updateDishRequest	true	"Fields to update"
+//	@Success		200		{object}	DishResponse
+//	@Failure		400		{object}	ErrorResponse	"Malformed JSON or unknown field"
+//	@Failure		401		{object}	ErrorResponse	"Missing, invalid or expired access token"
+//	@Failure		403		{object}	ErrorResponse	"Caller is not a restaurant"
+//	@Failure		404		{object}	ErrorResponse	"No such dish, or dish belongs to another restaurant"
+//	@Failure		422		{object}	ErrorResponse	"Validation failed"
+//	@Failure		500		{object}	ErrorResponse
+//	@Router			/v1/dishes/{id} [patch]
+func (app *application) updateDish(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFrom(r)
+	if claims == nil {
+		app.invalidToken(w)
+		return
+	}
+
+	id, err := readID(r)
+	if err != nil {
+		app.notFound(w, "dish not found")
+		return
+	}
+
+	var in updateDishRequest
+	if err := readJSON(w, r, &in); err != nil {
+		app.badRequest(w, "malformed JSON body")
+		return
+	}
+
+	v := validator.New()
+	in.Validate(v)
+	if !v.Valid() {
+		app.failedValidation(w, v.Errors)
+		return
+	}
+
+	d, err := app.dishes.ByID(id)
+	if err != nil {
+		app.handleError(w, r, err)
+		return
+	}
+	if d.RestaurantID != claims.Subject {
+		app.notFound(w, "dish not found")
+		return
+	}
+
+	if in.Name != nil {
+		d.Name = *in.Name
+	}
+	if in.PriceSantim != nil {
+		d.PriceSantim = *in.PriceSantim
+	}
+	if in.IsFasting != nil {
+		d.IsFasting = *in.IsFasting
+	}
+	if in.Note != nil {
+		d.Note = *in.Note
+	}
+
+	updated, err := app.dishes.Update(d)
+	if err != nil {
+		app.handleError(w, r, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, envelope{"data": updated})
 }

@@ -6,6 +6,7 @@ import (
 	"encoding/hex"
 	"fmt"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/auth"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/user"
 	"log/slog"
 	"net/http"
 	"slices"
@@ -32,6 +33,7 @@ const (
 // the handler returns.
 type requestMeta struct {
 	userID string
+	role   user.Role
 }
 
 // loggerFrom returns the request-scoped logger. It NEVER returns nil:
@@ -174,7 +176,7 @@ func (app *application) logRequest(next http.Handler) http.Handler {
 			"bytes", sw.written,
 		}
 		if meta.userID != "" { // only authenticated requests have one
-			attrs = append(attrs, "user_id", meta.userID)
+			attrs = append(attrs, "user_id", meta.userID, "role", meta.role)
 		}
 
 		loggerFrom(r).Log(r.Context(), level, "request completed", attrs...)
@@ -246,13 +248,29 @@ func (app *application) requireAuth(next http.Handler) http.Handler {
 		// tell the outer logRequest who this was (it prints after we return)
 		if meta, ok := r.Context().Value(metaKey).(*requestMeta); ok {
 			meta.userID = claims.Subject
+			meta.role = claims.Role
 		}
 
-		// downstream: the verified identity, and a logger that carries user_id
+		// downstream: the verified identity, and a logger that carries user_id and role
 		ctx := context.WithValue(r.Context(), userKey, claims)
-		ctx = context.WithValue(ctx, loggerKey, loggerFrom(r).With("user_id", claims.Subject))
+		ctx = context.WithValue(ctx, loggerKey, loggerFrom(r).With("user_id", claims.Subject, "role", claims.Role))
 		next.ServeHTTP(w, r.WithContext(ctx))
 	})
+}
+
+// requireRole is a middleware factory that restricts a route to the given roles.
+// Must run inside requireAuth; fails closed with 403 if claims are missing.
+func (app *application) requireRole(roles ...user.Role) middleware {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			claims := claimsFrom(r)
+			if claims == nil || !slices.Contains(roles, claims.Role) {
+				app.forbidden(w, "you do not have permission to access this resource")
+				return
+			}
+			next.ServeHTTP(w, r)
+		})
+	}
 }
 
 // claimsFrom returns the verified claims, or nil when the route has no

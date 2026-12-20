@@ -128,3 +128,25 @@ func readSort(qs url.Values, allowed []string, def string) (string, bool) {
 	v := readString(qs, "sort", def)
 	return v, slices.Contains(allowed, v)
 }
+
+func readPage(qs url.Values) (page, limit int, msg string) {
+	page, err := readInt(qs, "page", 1)
+	if err != nil || page < 1 {
+		return 0, 0, "page must be a positive number"
+	}
+
+	limit, err = readInt(qs, "limit", 20)
+	if err != nil || limit < 1 {
+		return 0, 0, "limit must be a positive number"
+	}
+	return page, min(limit, 100), ""
+}
+
+func pageMeta(page, limit, total int) envelope {
+	return envelope{
+		"page":  page,
+		"limit": limit,
+		"total": total,
+		"pages": (total + limit - 1) / limit,
+	}
+}

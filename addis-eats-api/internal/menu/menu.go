@@ -14,21 +14,23 @@ type Query struct {
 
 // Dish is what the kitchen knows about
 type Dish struct {
-	ID          string `json:"id"`
-	Name        string `json:"name"`
-	PriceSantim int    `json:"price_santim"`
-	IsFasting   bool   `json:"is_fasting"`
-	Note        string `json:"note,omitempty"`
-	internal    string // lowercase = never sent to the customer
+	ID           string `json:"id"`
+	RestaurantID string `json:"restaurant_id"`
+	Name         string `json:"name"`
+	PriceSantim  int    `json:"price_santim"`
+	IsFasting    bool   `json:"is_fasting"`
+	Note         string `json:"note,omitempty"`
+	internal     string // lowercase = never sent to the customer
 }
 
 // ErrNotFound is a sentinel error — the kitchen's way of saying "we don't have that"
 var ErrNotFound = errors.New("dish not found")
 
-// DishReader is a job poster: "I need someone who can do these things"
-type DishReader interface {
+// DishStore defines menu persistence operations.
+type DishStore interface {
 	All() ([]Dish, error)
 	ByID(id string) (Dish, error)
-	// NEW: filter + sort + page in ONE call; returns the page AND the total match count.
 	Page(q Query, page, limit int) ([]Dish, int, error)
+	Create(d *Dish) error
+	Update(d Dish) (Dish, error)
 }

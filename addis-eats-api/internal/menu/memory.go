@@ -3,12 +3,15 @@ package menu
 import (
 	"cmp"
 	"errors"
+	"fmt"
 	"slices"
 	"strings"
+	"sync"
 )
 
-// memoryStore holds dishes in a slice
+// memoryStore holds dishes in a slice guarded by a RWMutex.
 type memoryStore struct {
+	mu     sync.RWMutex
 	dishes []Dish
 }
 
@@ -16,27 +19,59 @@ type memoryStore struct {
 func NewMemoryStore() *memoryStore {
 	return &memoryStore{
 		dishes: []Dish{
-			{ID: "d1", Name: "Shiro", PriceSantim: 12000, IsFasting: true},
-			{ID: "d2", Name: "Doro Wat", PriceSantim: 25000, IsFasting: false},
-			{ID: "d3", Name: "Kitfo", PriceSantim: 30000, IsFasting: false},
-			{ID: "d4", Name: "Misir Wat", PriceSantim: 10000, IsFasting: true},
-			{ID: "d5", Name: "Gomen", PriceSantim: 8000, IsFasting: true},
-			{ID: "d6", Name: "Tibs", PriceSantim: 22000, IsFasting: false},
-			{ID: "d7", Name: "Injera", PriceSantim: 500, IsFasting: true},
-			{ID: "d8", Name: "Tej", PriceSantim: 15000, IsFasting: false},
+			{ID: "d1", RestaurantID: "u-kategna", Name: "Shiro", PriceSantim: 12000, IsFasting: true},
+			{ID: "d2", RestaurantID: "u-kategna", Name: "Doro Wat", PriceSantim: 25000, IsFasting: false},
+			{ID: "d3", RestaurantID: "u-kategna", Name: "Kitfo", PriceSantim: 30000, IsFasting: false},
+			{ID: "d4", RestaurantID: "u-kategna", Name: "Misir Wat", PriceSantim: 10000, IsFasting: true},
+			{ID: "d5", RestaurantID: "u-kategna", Name: "Gomen", PriceSantim: 8000, IsFasting: true},
+			{ID: "d6", RestaurantID: "u-kategna", Name: "Tibs", PriceSantim: 22000, IsFasting: false},
+			{ID: "d7", RestaurantID: "u-kategna", Name: "Injera", PriceSantim: 500, IsFasting: true},
+			{ID: "d8", RestaurantID: "u-kategna", Name: "Tej", PriceSantim: 15000, IsFasting: false},
 		},
 	}
 }
 
 // All returns every dish
 func (s *memoryStore) All() ([]Dish, error) {
-	return s.dishes, nil
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
+	out := make([]Dish, len(s.dishes))
+	copy(out, s.dishes)
+	return out, nil
 }
 
 // ByID finds one dish by ID
 func (s *memoryStore) ByID(id string) (Dish, error) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+
 	for _, d := range s.dishes {
 		if d.ID == id {
+			return d, nil
+		}
+	}
+	return Dish{}, ErrNotFound
+}
+
+// Create assigns a new ID and appends the dish.
+func (s *memoryStore) Create(d *Dish) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	d.ID = fmt.Sprintf("d%d", len(s.dishes)+1)
+	s.dishes = append(s.dishes, *d)
+	return nil
+}
+
+// Update replaces an existing dish by ID.
+func (s *memoryStore) Update(d Dish) (Dish, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	for i := range s.dishes {
+		if s.dishes[i].ID == d.ID {
+			s.dishes[i] = d
 			return d, nil
 		}
 	}
@@ -50,6 +85,7 @@ func (s *memoryStore) Page(q Query, page, limit int) ([]Dish, int, error) {
 		return nil, 0, errors.New("page and limit must be positive")
 	}
 
+	s.mu.RLock()
 	// 1. FILTER into a fresh slice — never sort or modify s.dishes itself.
 	filtered := make([]Dish, 0, len(s.dishes))
 	for _, d := range s.dishes {
@@ -58,6 +94,7 @@ func (s *memoryStore) Page(q Query, page, limit int) ([]Dish, int, error) {
 		}
 		filtered = append(filtered, d)
 	}
+	s.mu.RUnlock()
 
 	// 2. SORT (stable, so equal prices keep a predictable order)
 	switch q.Sort {

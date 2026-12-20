@@ -19,9 +19,17 @@ type Order struct {
 	Area        string      `json:"area"`
 	Phone       string      `json:"phone"`
 	Items       []menu.Dish `json:"items"`
-	Status      Status      `json:"status" swaggertype:"string" enums:"placed,accepted,cooking,on_the_way,delivered"`
+	Status      Status      `json:"status" swaggertype:"string" enums:"placed,accepted,cooking,on_the_way,delivered,cancelled"`
 	TotalSantim int         `json:"total_santim"` // Money remains integer santim across calculation and output
 	PlacedAt    time.Time   `json:"placed_at"`
+}
+
+// Filter scopes order queries inside the store.
+type Filter struct {
+	Status       *Status
+	UserID       string
+	CourierID    string
+	RestaurantID string
 }
 
 func New(userID, area, phone string, items []menu.Dish) Order { // userID is NEW
@@ -32,6 +40,19 @@ func New(userID, area, phone string, items []menu.Dish) Order { // userID is NEW
 		Items:  items,
 		Status: StatusPlaced,
 	}
+}
+
+// HasRestaurant reports whether the order contains at least one dish owned by restaurantID.
+func (o Order) HasRestaurant(restaurantID string) bool {
+	if restaurantID == "" {
+		return false
+	}
+	for _, item := range o.Items {
+		if item.RestaurantID == restaurantID {
+			return true
+		}
+	}
+	return false
 }
 
 // ComputeTotal calculates pricing, 5% service fees, and delivery fees.

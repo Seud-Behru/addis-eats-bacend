@@ -1,6 +1,17 @@
 package main
 
-import "net/http"
+import (
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/user"
+	"net/http"
+)
+
+func (app *application) authed(h http.HandlerFunc) http.Handler {
+	return app.requireAuth(h)
+}
+
+func (app *application) role(h http.HandlerFunc, roles ...user.Role) http.Handler {
+	return app.requireAuth(app.requireRole(roles...)(h))
+}
 
 // routes returns the mux with every route registered
 func (app *application) routes() http.Handler {
@@ -9,18 +20,21 @@ func (app *application) routes() http.Handler {
 	// infrastructure probe: deliberately NOT versioned
 	mux.HandleFunc("GET /health", app.health)
 
-	// dishes — plural noun, never a verb
-	mux.HandleFunc("GET /v1/dishes", app.listDishes)
-	mux.HandleFunc("GET /v1/dishes/{id}", app.showDish)
-
 	// auth
 	mux.HandleFunc("POST /v1/auth/login", app.login)
 	mux.HandleFunc("POST /v1/auth/refresh", app.refresh)
 
+	// dishes — plural noun, never a verb
+	mux.HandleFunc("GET /v1/dishes", app.listDishes)
+	mux.HandleFunc("GET /v1/dishes/{id}", app.showDish)
+	mux.Handle("POST /v1/dishes", app.role(app.createDish, user.RoleRestaurant))
+	mux.Handle("PATCH /v1/dishes/{id}", app.role(app.updateDish, user.RoleRestaurant))
+
 	// orders
-	mux.Handle("POST /v1/orders", app.requireAuth(http.HandlerFunc(app.createOrder)))
-	mux.HandleFunc("GET /v1/orders/{id}", app.showOrder) // stays public until Day 62
-	mux.Handle("PATCH /v1/orders/{id}", app.requireAuth(http.HandlerFunc(app.updateOrder)))
+	mux.Handle("GET /v1/orders", app.authed(app.listOrders))
+	mux.Handle("POST /v1/orders", app.role(app.createOrder, user.RoleCustomer))
+	mux.Handle("GET /v1/orders/{id}", app.authed(app.showOrder))
+	mux.Handle("PATCH /v1/orders/{id}", app.authed(app.updateOrder))
 
 	mux.HandleFunc("/", app.notFoundRoute)
 
