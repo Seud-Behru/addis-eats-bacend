@@ -61,3 +61,64 @@ Content-Type: application/json
 
 ### 10. Dishes need no token at all (200)
 GET http://localhost:8080/v1/dishes
+
+### 11. Log in as Kategna (restaurant)
+# @name restaurantLogin
+POST http://localhost:8080/v1/auth/login
+Content-Type: application/json
+
+{ "phone": "0922334455", "password": "kategna-password-1" }
+
+###
+@restaurantToken = {{restaurantLogin.response.body.data.access_token}}
+
+### 12. Customer cannot create a dish (403)
+POST http://localhost:8080/v1/dishes
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "name": "Beyaynetu", "price_santim": 18000, "is_fasting": true }
+
+### 13. Restaurant creates a dish (201)
+# @name createDish
+POST http://localhost:8080/v1/dishes
+Authorization: Bearer {{restaurantToken}}
+Content-Type: application/json
+
+{ "name": "Beyaynetu", "price_santim": 18000, "is_fasting": true }
+
+### 14. List Almaz's orders (200, scoped to Almaz even with ?user_id=u-kategna)
+GET http://localhost:8080/v1/orders?user_id=u-kategna
+Authorization: Bearer {{accessToken}}
+
+### 15. Place an order as Almaz (201)
+# @name placeOrder
+POST http://localhost:8080/v1/orders
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "area": "Bole", "dish_ids": ["d1"] }
+
+###
+@orderId = {{placeOrder.response.body.data.id}}
+
+### 16. Customer cannot accept own order (403)
+PATCH http://localhost:8080/v1/orders/{{orderId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "status": "accepted" }
+
+### 17. Customer cancels own pending order (200)
+PATCH http://localhost:8080/v1/orders/{{orderId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "status": "cancelled" }
+
+### 18. Cancelling again fails with domain conflict (409)
+PATCH http://localhost:8080/v1/orders/{{orderId}}
+Authorization: Bearer {{accessToken}}
+Content-Type: application/json
+
+{ "status": "cancelled" }

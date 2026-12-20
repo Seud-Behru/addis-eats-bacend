@@ -39,6 +39,15 @@ definitions:
       total:
         type: integer
     type: object
+  main.OrderListResponse:
+    properties:
+      data:
+        items:
+          $ref: '#/definitions/order.Order'
+        type: array
+      meta:
+        $ref: '#/definitions/main.Meta'
+    type: object
   main.OrderResponse:
     properties:
       data:
@@ -69,6 +78,17 @@ definitions:
       role:
         $ref: '#/definitions/user.Role'
     type: object
+  main.createDishRequest:
+    properties:
+      is_fasting:
+        type: boolean
+      name:
+        type: string
+      note:
+        type: string
+      price_santim:
+        type: integer
+    type: object
   main.createOrderRequest:
     properties:
       area:
@@ -90,6 +110,17 @@ definitions:
       refresh_token:
         type: string
     type: object
+  main.updateDishRequest:
+    properties:
+      is_fasting:
+        type: boolean
+      name:
+        type: string
+      note:
+        type: string
+      price_santim:
+        type: integer
+    type: object
   main.updateOrderRequest:
     properties:
       status:
@@ -107,6 +138,8 @@ definitions:
         type: string
       price_santim:
         type: integer
+      restaurant_id:
+        type: string
     type: object
   order.Order:
     properties:
@@ -132,6 +165,7 @@ definitions:
         - cooking
         - on_the_way
         - delivered
+        - cancelled
         type: string
       total_santim:
         description: Money remains integer santim across calculation and output
@@ -303,6 +337,49 @@ paths:
       summary: List dishes
       tags:
       - dishes
+    post:
+      consumes:
+      - application/json
+      description: Creates a new dish owned by the authenticated restaurant.
+      parameters:
+      - description: Dish to create
+        in: body
+        name: dish
+        required: true
+        schema:
+          $ref: '#/definitions/main.createDishRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created; Location header points at the dish
+          schema:
+            $ref: '#/definitions/main.DishResponse'
+        "400":
+          description: Malformed JSON or unknown field
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Missing, invalid or expired access token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: Caller is not a restaurant
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Create a dish
+      tags:
+      - dishes
   /v1/dishes/{id}:
     get:
       parameters:
@@ -330,12 +407,114 @@ paths:
       summary: Fetch one dish
       tags:
       - dishes
+    patch:
+      consumes:
+      - application/json
+      description: Updates one or more fields of a dish owned by the authenticated
+        restaurant.
+      parameters:
+      - description: Dish ID
+        in: path
+        name: id
+        required: true
+        type: string
+      - description: Fields to update
+        in: body
+        name: dish
+        required: true
+        schema:
+          $ref: '#/definitions/main.updateDishRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.DishResponse'
+        "400":
+          description: Malformed JSON or unknown field
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Missing, invalid or expired access token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: Caller is not a restaurant
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "404":
+          description: No such dish, or dish belongs to another restaurant
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "422":
+          description: Validation failed
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: Update a dish
+      tags:
+      - dishes
   /v1/orders:
+    get:
+      description: Returns one page of orders (newest first) scoped to the authenticated
+        user's role.
+      parameters:
+      - description: Filter by status
+        in: query
+        name: status
+        type: string
+      - default: 1
+        description: Page number
+        in: query
+        minimum: 1
+        name: page
+        type: integer
+      - default: 20
+        description: Page size
+        in: query
+        maximum: 100
+        minimum: 1
+        name: limit
+        type: integer
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/main.OrderListResponse'
+        "400":
+          description: Unusable page, limit or status
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "401":
+          description: Missing, invalid or expired access token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: Unknown role
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - BearerAuth: []
+      summary: List orders for the caller
+      tags:
+      - orders
     post:
       consumes:
       - application/json
       description: |-
-        The order is placed for the authenticated user; their phone number is
+        The order is placed for the authenticated customer; their phone number is
         taken from their account. 1 to 50 distinct dish_ids.
       parameters:
       - description: Order to place
@@ -359,6 +538,10 @@ paths:
           description: Missing, invalid or expired access token
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: Caller is not a customer
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "422":
           description: Validation failed; error.fields lists every failing field
           schema:
@@ -374,7 +557,8 @@ paths:
       - orders
   /v1/orders/{id}:
     get:
-      description: 'Never cached (Cache-Control: no-store).'
+      description: 'Never cached (Cache-Control: no-store). Returns 404 if the order
+        does not exist or belongs to someone else.'
       parameters:
       - description: Order ID
         example: o-1a2b
@@ -389,6 +573,10 @@ paths:
           description: OK
           schema:
             $ref: '#/definitions/main.OrderResponse'
+        "401":
+          description: Missing, invalid or expired access token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
         "404":
           description: No such order, or malformed id
           schema:
@@ -397,13 +585,15 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/main.ErrorResponse'
+      security:
+      - BearerAuth: []
       summary: Fetch one order
       tags:
       - orders
     patch:
       consumes:
       - application/json
-      description: Only "status" is accepted. An order may only move one step forward.
+      description: Only "status" is accepted. Role and ownership rules apply.
       parameters:
       - description: Order ID
         in: path
@@ -429,6 +619,10 @@ paths:
             $ref: '#/definitions/main.ErrorResponse'
         "401":
           description: Missing, invalid or expired access token
+          schema:
+            $ref: '#/definitions/main.ErrorResponse'
+        "403":
+          description: Caller may view the order but cannot set this status
           schema:
             $ref: '#/definitions/main.ErrorResponse'
         "404":

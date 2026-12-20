@@ -219,6 +219,73 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "post": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Creates a new dish owned by the authenticated restaurant.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dishes"
+                ],
+                "summary": "Create a dish",
+                "parameters": [
+                    {
+                        "description": "Dish to create",
+                        "name": "dish",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.createDishRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "201": {
+                        "description": "Created; Location header points at the dish",
+                        "schema": {
+                            "$ref": "#/definitions/main.DishResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed JSON or unknown field",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing, invalid or expired access token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller is not a restaurant",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/v1/dishes/{id}": {
@@ -260,16 +327,168 @@ const docTemplate = `{
                         }
                     }
                 }
+            },
+            "patch": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Updates one or more fields of a dish owned by the authenticated restaurant.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "dishes"
+                ],
+                "summary": "Update a dish",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Dish ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Fields to update",
+                        "name": "dish",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/main.updateDishRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.DishResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Malformed JSON or unknown field",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing, invalid or expired access token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller is not a restaurant",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "No such dish, or dish belongs to another restaurant",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "422": {
+                        "description": "Validation failed",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
             }
         },
         "/v1/orders": {
+            "get": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Returns one page of orders (newest first) scoped to the authenticated user's role.",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "orders"
+                ],
+                "summary": "List orders for the caller",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "description": "Filter by status",
+                        "name": "status",
+                        "in": "query"
+                    },
+                    {
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 1,
+                        "description": "Page number",
+                        "name": "page",
+                        "in": "query"
+                    },
+                    {
+                        "maximum": 100,
+                        "minimum": 1,
+                        "type": "integer",
+                        "default": 20,
+                        "description": "Page size",
+                        "name": "limit",
+                        "in": "query"
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/main.OrderListResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Unusable page, limit or status",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "401": {
+                        "description": "Missing, invalid or expired access token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Unknown role",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    }
+                }
+            },
             "post": {
                 "security": [
                     {
                         "BearerAuth": []
                     }
                 ],
-                "description": "The order is placed for the authenticated user; their phone number is\ntaken from their account. 1 to 50 distinct dish_ids.",
+                "description": "The order is placed for the authenticated customer; their phone number is\ntaken from their account. 1 to 50 distinct dish_ids.",
                 "consumes": [
                     "application/json"
                 ],
@@ -310,6 +529,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
                     },
+                    "403": {
+                        "description": "Caller is not a customer",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
                     "422": {
                         "description": "Validation failed; error.fields lists every failing field",
                         "schema": {
@@ -327,7 +552,12 @@ const docTemplate = `{
         },
         "/v1/orders/{id}": {
             "get": {
-                "description": "Never cached (Cache-Control: no-store).",
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Never cached (Cache-Control: no-store). Returns 404 if the order does not exist or belongs to someone else.",
                 "produces": [
                     "application/json"
                 ],
@@ -352,6 +582,12 @@ const docTemplate = `{
                             "$ref": "#/definitions/main.OrderResponse"
                         }
                     },
+                    "401": {
+                        "description": "Missing, invalid or expired access token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
                     "404": {
                         "description": "No such order, or malformed id",
                         "schema": {
@@ -372,7 +608,7 @@ const docTemplate = `{
                         "BearerAuth": []
                     }
                 ],
-                "description": "Only \"status\" is accepted. An order may only move one step forward.",
+                "description": "Only \"status\" is accepted. Role and ownership rules apply.",
                 "consumes": [
                     "application/json"
                 ],
@@ -416,6 +652,12 @@ const docTemplate = `{
                     },
                     "401": {
                         "description": "Missing, invalid or expired access token",
+                        "schema": {
+                            "$ref": "#/definitions/main.ErrorResponse"
+                        }
+                    },
+                    "403": {
+                        "description": "Caller may view the order but cannot set this status",
                         "schema": {
                             "$ref": "#/definitions/main.ErrorResponse"
                         }
@@ -510,6 +752,20 @@ const docTemplate = `{
                 }
             }
         },
+        "main.OrderListResponse": {
+            "type": "object",
+            "properties": {
+                "data": {
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/order.Order"
+                    }
+                },
+                "meta": {
+                    "$ref": "#/definitions/main.Meta"
+                }
+            }
+        },
         "main.OrderResponse": {
             "type": "object",
             "properties": {
@@ -557,6 +813,23 @@ const docTemplate = `{
                 }
             }
         },
+        "main.createDishRequest": {
+            "type": "object",
+            "properties": {
+                "is_fasting": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "price_santim": {
+                    "type": "integer"
+                }
+            }
+        },
         "main.createOrderRequest": {
             "type": "object",
             "properties": {
@@ -590,6 +863,23 @@ const docTemplate = `{
                 }
             }
         },
+        "main.updateDishRequest": {
+            "type": "object",
+            "properties": {
+                "is_fasting": {
+                    "type": "boolean"
+                },
+                "name": {
+                    "type": "string"
+                },
+                "note": {
+                    "type": "string"
+                },
+                "price_santim": {
+                    "type": "integer"
+                }
+            }
+        },
         "main.updateOrderRequest": {
             "type": "object",
             "properties": {
@@ -615,6 +905,9 @@ const docTemplate = `{
                 },
                 "price_santim": {
                     "type": "integer"
+                },
+                "restaurant_id": {
+                    "type": "string"
                 }
             }
         },
@@ -650,7 +943,8 @@ const docTemplate = `{
                         "accepted",
                         "cooking",
                         "on_the_way",
-                        "delivered"
+                        "delivered",
+                        "cancelled"
                     ]
                 },
                 "total_santim": {
