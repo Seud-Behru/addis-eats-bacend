@@ -42,13 +42,15 @@ func (app *application) routes() http.Handler {
 	//  1. recoverPanic  NON-NEGOTIABLE: must catch a panic from any wrapper below it
 	//  2. requestID     everything below (log line, error response) needs the id
 	//  3. logRequest    should see every request, including ones later wrappers reject
-	//  4. secureHeaders cheap, unconditional, must run before anything writes a response
-	//  5. enableCORS    answers preflights before routing, so OPTIONS never reaches a handler
-	//  later: rateLimit (Day 63, after logging); requireAuth (Day 61) goes PER ROUTE, not here
+	//  4. rateLimit     token bucket per user id or client IP
+	//  5. secureHeaders cheap, unconditional, must run before anything writes a response
+	//  6. enableCORS    answers preflights before routing, so OPTIONS never reaches a handler
+	//  requireAuth / requireRole go PER ROUTE, not here
 	return chain(mux,
 		app.recoverPanic,
 		app.requestID,
 		app.logRequest,
+		app.rateLimit,
 		secureHeaders,
 		app.enableCORS,
 	)
