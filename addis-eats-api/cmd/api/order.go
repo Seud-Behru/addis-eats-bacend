@@ -5,6 +5,7 @@ import (
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/delivery"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/user"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
 	"net/http"
 	"strings"
@@ -43,10 +44,74 @@ func (in *updateOrderRequest) Validate(v *validator.Validator) {
 	}
 }
 
+// listOrders: GET /v1/orders
+//
+//	@Summary		List orders for the caller
+//	@Description	Returns one page of orders (newest first) scoped to the authenticated user's role.
+//	@Tags			orders
+//	@Security		BearerAuth
+//	@Produce		json
+//	@Param			status	query		string	false	"Filter by status"
+//	@Param			page	query		int		false	"Page number"	default(1)	minimum(1)
+//	@Param			limit	query		int		false	"Page size"		default(20)	minimum(1)	maximum(100)
+//	@Success		200		{object}	OrderListResponse
+//	@Failure		400		{object}	ErrorResponse	"Unusable page, limit or status"
+//	@Failure		401		{object}	ErrorResponse	"Missing, invalid or expired access token"
+//	@Failure		403		{object}	ErrorResponse	"Unknown role"
+//	@Failure		500		{object}	ErrorResponse
+//	@Router			/v1/orders [get]
+func (app *application) listOrders(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFrom(r)
+	if claims == nil {
+		app.invalidToken(w)
+		return
+	}
+
+	qs := r.URL.Query()
+	page, limit, msg := readPage(qs)
+	if msg != "" {
+		app.badRequest(w, msg)
+		return
+	}
+
+	var filter order.Filter
+	if qs.Has("status") {
+		st, err := order.ParseStatus(qs.Get("status"))
+		if err != nil {
+			app.badRequest(w, "status is not valid")
+			return
+		}
+		filter.Status = &st
+	}
+
+	switch claims.Role {
+	case user.RoleCustomer:
+		filter.UserID = claims.Subject
+	case user.RoleCourier:
+		filter.CourierID = claims.Subject
+	case user.RoleRestaurant:
+		filter.RestaurantID = claims.Subject
+	default:
+		app.forbidden(w, "you do not have permission to access this resource")
+		return
+	}
+
+	orders, total, err := app.orders.Page(filter, page, limit)
+	if err != nil {
+		app.serverError(w, r, err)
+		return
+	}
+
+	writeJSON(w, http.StatusOK, envelope{
+		"data": orders,
+		"meta": pageMeta(page, limit, total),
+	})
+}
+
 // createOrder: POST /v1/orders
 //
 //	@Summary		Place an order
-//	@Description	The order is placed for the authenticated user; their phone number is
+//	@Description	The order is placed for the authenticated customer; their phone number is
 //	@Description	taken from their account. 1 to 50 distinct dish_ids.
 //	@Tags			orders
 //	@Security		BearerAuth
@@ -56,6 +121,7 @@ func (in *updateOrderRequest) Validate(v *validator.Validator) {
 //	@Success		201		{object}	OrderResponse		"Created; Location header points at the order"
 //	@Failure		400		{object}	ErrorResponse		"Malformed JSON, unknown field, or body over 1 MB"
 //	@Failure		401		{object}	ErrorResponse		"Missing, invalid or expired access token"
+//	@Failure		403		{object}	ErrorResponse		"Caller is not a customer"
 //	@Failure		422		{object}	ErrorResponse		"Validation failed; error.fields lists every failing field"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/v1/orders [post]
@@ -120,18 +186,24 @@ func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
 
 // showOrder: GET /v1/orders/{id}
 //
-// NOTE: still public today. Day 62 protects it and adds the ownership check.
-//
 //	@Summary		Fetch one order
-//	@Description	Never cached (Cache-Control: no-store).
+//	@Description	Never cached (Cache-Control: no-store). Returns 404 if the order does not exist or belongs to someone else.
 //	@Tags			orders
+//	@Security		BearerAuth
 //	@Produce		json
 //	@Param			id	path		string	true	"Order ID"	example(o-1a2b)
 //	@Success		200	{object}	OrderResponse
+//	@Failure		401	{object}	ErrorResponse	"Missing, invalid or expired access token"
 //	@Failure		404	{object}	ErrorResponse	"No such order, or malformed id"
 //	@Failure		500	{object}	ErrorResponse
 //	@Router			/v1/orders/{id} [get]
 func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFrom(r)
+	if claims == nil {
+		app.invalidToken(w)
+		return
+	}
+
 	id, err := readID(r)
 	if err != nil {
 		app.notFound(w, "order not found")
@@ -143,6 +215,10 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 		app.handleError(w, r, err)
 		return
 	}
+	if !canView(claims, o) {
+		app.notFound(w, "order not found")
+		return
+	}
 
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusOK, envelope{"data": o})
@@ -150,10 +226,8 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 
 // updateOrder: PATCH /v1/orders/{id}
 //
-// NOTE: any logged-in user can still change any order today. Day 62 closes that.
-//
 //	@Summary		Advance an order's status
-//	@Description	Only "status" is accepted. An order may only move one step forward.
+//	@Description	Only "status" is accepted. Role and ownership rules apply.
 //	@Tags			orders
 //	@Security		BearerAuth
 //	@Accept			json
@@ -163,12 +237,19 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 //	@Success		200		{object}	OrderResponse
 //	@Failure		400		{object}	ErrorResponse	"Malformed JSON or unknown field"
 //	@Failure		401		{object}	ErrorResponse	"Missing, invalid or expired access token"
+//	@Failure		403		{object}	ErrorResponse	"Caller may view the order but cannot set this status"
 //	@Failure		404		{object}	ErrorResponse	"No such order"
 //	@Failure		409		{object}	ErrorResponse	"Transition not allowed"
 //	@Failure		422		{object}	ErrorResponse	"status missing or not a valid status"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/v1/orders/{id} [patch]
 func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFrom(r)
+	if claims == nil {
+		app.invalidToken(w)
+		return
+	}
+
 	id, err := readID(r)
 	if err != nil {
 		app.notFound(w, "order not found")
@@ -194,7 +275,21 @@ func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	o, err := app.orders.UpdateStatus(id, next)
+	o, err := app.orders.ByID(id)
+	if err != nil {
+		app.handleError(w, r, err)
+		return
+	}
+	if !canView(claims, o) {
+		app.notFound(w, "order not found")
+		return
+	}
+	if !canModify(claims, o, next) {
+		app.forbidden(w, "you do not have permission to perform this action")
+		return
+	}
+
+	o, err = app.orders.UpdateStatus(id, next)
 	if err != nil {
 		app.handleError(w, r, err)
 		return

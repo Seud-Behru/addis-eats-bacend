@@ -28,6 +28,11 @@ type OrderResponse struct {
 	Data order.Order `json:"data"`
 }
 
+type OrderListResponse struct {
+	Data []order.Order `json:"data"`
+	Meta Meta          `json:"meta"`
+}
+
 // ErrorBody is the one error object. "fields" is present only on 422.
 type ErrorBody struct {
 	Message string            `json:"message"`

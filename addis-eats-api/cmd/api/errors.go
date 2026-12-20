@@ -34,6 +34,10 @@ func (app *application) conflict(w http.ResponseWriter, msg string) {
 	writeError(w, http.StatusConflict, msg)
 }
 
+func (app *application) forbidden(w http.ResponseWriter, msg string) {
+	writeError(w, http.StatusForbidden, msg)
+}
+
 // failedValidation answers 422 with every failing field at once.
 // Keys are JSON names ("dish_ids"), values complete the sentence "this field ...".
 func (app *application) failedValidation(w http.ResponseWriter, fields map[string]string) {

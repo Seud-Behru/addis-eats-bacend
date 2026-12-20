@@ -32,18 +32,11 @@ func (app *application) health(w http.ResponseWriter, r *http.Request) {
 func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 	qs := r.URL.Query()
 
-	page, err := readInt(qs, "page", 1)
-	if err != nil || page < 1 {
-		app.badRequest(w, "page must be a positive number")
+	page, limit, msg := readPage(qs)
+	if msg != "" {
+		app.badRequest(w, msg)
 		return
 	}
-
-	limit, err := readInt(qs, "limit", 20)
-	if err != nil || limit < 1 {
-		app.badRequest(w, "limit must be a positive number")
-		return
-	}
-	limit = min(limit, 100) // clamp, never refuse silently
 
 	sort, ok := readSort(qs, menu.SortFields, "name")
 	if !ok {
@@ -70,12 +63,7 @@ func (app *application) listDishes(w http.ResponseWriter, r *http.Request) {
 
 	body := envelope{
 		"data": dishes,
-		"meta": envelope{
-			"page":  page,
-			"limit": limit,
-			"total": total,
-			"pages": (total + limit - 1) / limit,
-		},
+		"meta": pageMeta(page, limit, total),
 	}
 
 	if err := writeCachedJSON(w, r, body, "public, max-age=60"); err != nil {
