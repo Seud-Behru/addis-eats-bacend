@@ -1,8 +1,11 @@
 package main
 
 import (
+	"errors"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/upload"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
+	"io"
 	"net/http"
 	"strings"
 )
@@ -285,4 +288,133 @@ func (app *application) updateDish(w http.ResponseWriter, r *http.Request) {
 	}
 
 	writeJSON(w, http.StatusOK, envelope{"data": updated})
+}
+
+// uploadDishImage: POST /v1/dishes/{id}/image
+//
+//	@Summary		Upload a dish image
+//	@Description	Uploads a JPEG, PNG or WebP image (max 5 MB, max 4096x4096) for a dish owned by the authenticated restaurant.
+//	@Tags			dishes
+//	@Security		BearerAuth
+//	@Accept			mpfd
+//	@Produce		json
+//	@Param			id		path		string	true	"Dish ID"
+//	@Param			file	formData	file	true	"Image file (JPEG, PNG or WebP)"
+//	@Success		200		{object}	DishResponse
+//	@Failure		400		{object}	ErrorResponse	"Missing or malformed multipart file"
+//	@Failure		401		{object}	ErrorResponse	"Missing, invalid or expired access token"
+//	@Failure		403		{object}	ErrorResponse	"Caller is not a restaurant"
+//	@Failure		404		{object}	ErrorResponse	"No such dish, or dish belongs to another restaurant"
+//	@Failure		413		{object}	ErrorResponse	"File exceeds 5 MB limit"
+//	@Failure		415		{object}	ErrorResponse	"Unsupported image type"
+//	@Failure		422		{object}	ErrorResponse	"Invalid or oversize image dimensions"
+//	@Failure		429		{object}	ErrorResponse	"Rate limit exceeded"
+//	@Failure		500		{object}	ErrorResponse
+//	@Router			/v1/dishes/{id}/image [post]
+func (app *application) uploadDishImage(w http.ResponseWriter, r *http.Request) {
+	claims := claimsFrom(r)
+	if claims == nil {
+		app.invalidToken(w)
+		return
+	}
+
+	id, err := readID(r)
+	if err != nil {
+		app.notFound(w, "dish not found")
+		return
+	}
+
+	d, err := app.dishes.ByID(id)
+	if err != nil {
+		app.handleError(w, r, err)
+		return
+	}
+	if d.RestaurantID != claims.Subject {
+		app.notFound(w, "dish not found")
+		return
+	}
+
+	r.Body = http.MaxBytesReader(w, r.Body, upload.MaxMultipartBytes)
+	file, _, err := r.FormFile("file")
+	if err != nil {
+		var maxErr *http.MaxBytesError
+		if errors.As(err, &maxErr) {
+			app.payloadTooLarge(w, upload.ErrTooLarge.Error())
+			return
+		}
+		app.badRequest(w, "missing or malformed multipart file")
+		return
+	}
+	defer file.Close()
+
+	res, err := upload.ValidateImage(file)
+	if err != nil {
+		app.handleError(w, r, err)
+		return
+	}
+
+	if err := app.uploads.Save(res.Key, res.Reader); err != nil {
+		app.serverError(w, r, err)
+		return
+	}
+
+	prevKey := d.ImageKey
+	d.ImageKey = res.Key
+	d.ImageType = res.ContentType
+	d.ImageURL = "/v1/dishes/" + d.ID + "/image"
+
+	updated, err := app.dishes.Update(d)
+	if err != nil {
+		_ = app.uploads.Delete(res.Key)
+		app.handleError(w, r, err)
+		return
+	}
+	if prevKey != "" && prevKey != res.Key {
+		_ = app.uploads.Delete(prevKey)
+	}
+
+	writeJSON(w, http.StatusOK, envelope{"data": updated})
+}
+
+// showDishImage: GET /v1/dishes/{id}/image
+//
+//	@Summary		Download a dish image
+//	@Description	Serves the uploaded image for a dish by dish ID.
+//	@Tags			dishes
+//	@Produce		image/jpeg,image/png,image/webp
+//	@Param			id	path	string	true	"Dish ID"
+//	@Success		200	{file}	file
+//	@Failure		404	{object}	ErrorResponse	"No such dish or image"
+//	@Failure		429	{object}	ErrorResponse	"Rate limit exceeded"
+//	@Failure		500	{object}	ErrorResponse
+//	@Router			/v1/dishes/{id}/image [get]
+func (app *application) showDishImage(w http.ResponseWriter, r *http.Request) {
+	id, err := readID(r)
+	if err != nil {
+		app.notFound(w, "image not found")
+		return
+	}
+
+	d, err := app.dishes.ByID(id)
+	if err != nil {
+		app.notFound(w, "image not found")
+		return
+	}
+	if d.ImageKey == "" {
+		app.notFound(w, "image not found")
+		return
+	}
+
+	rc, err := app.uploads.Open(d.ImageKey)
+	if err != nil {
+		app.handleError(w, r, err)
+		return
+	}
+	defer rc.Close()
+
+	w.Header().Set("Content-Type", d.ImageType)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	w.Header().Set("Cache-Control", "public, max-age=86400")
+	w.WriteHeader(http.StatusOK)
+	_, _ = io.Copy(w, rc)
 }

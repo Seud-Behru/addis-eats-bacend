@@ -122,3 +122,18 @@ Authorization: Bearer {{accessToken}}
 Content-Type: application/json
 
 { "status": "cancelled" }
+
+### 19. Upload a dish image as Kategna (200)
+POST http://localhost:8080/v1/dishes/d1/image
+Authorization: Bearer {{restaurantToken}}
+Content-Type: multipart/form-data; boundary=boundary
+
+--boundary
+Content-Disposition: form-data; name="file"; filename="shiro.jpg"
+Content-Type: image/jpeg
+
+< ./path/to/photo.jpg
+--boundary--
+
+### 20. Download dish image (public, 200)
+GET http://localhost:8080/v1/dishes/d1/image

@@ -5,6 +5,7 @@ import (
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/auth"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
+	"https/github.com/Seud-Behru/addis-eats-bacend/internal/storage"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/user"
 	"log"
 	"log/slog"
@@ -26,6 +27,7 @@ type config struct {
 	env       string   // "development" or anything else (= production)
 	origins   []string // allowed CORS origins
 	jwtSecret string   // NEW: signs and verifies access tokens. NEVER logged.
+	uploadDir string   // local upload directory
 }
 
 type application struct {
@@ -36,6 +38,7 @@ type application struct {
 	users         user.Store         // NEW
 	auth          *auth.Service      // NEW: signs and verifies access tokens
 	tokens        *auth.RefreshStore // NEW: refresh tokens (stored hashed)
+	uploads       storage.Store
 	globalLimiter *ipLimiter
 	authLimiter   *ipLimiter
 }
@@ -55,6 +58,7 @@ func main() {
 		env:       getEnv("APP_ENV", "development"),
 		origins:   readOrigins(),
 		jwtSecret: os.Getenv("JWT_SECRET"),
+		uploadDir: getEnv("UPLOAD_DIR", "./uploads"),
 	}
 
 	var handler slog.Handler
@@ -76,6 +80,12 @@ func main() {
 		logger.Error("seeding users failed", "err", err)
 		os.Exit(1)
 	}
+	uploads, err := storage.NewLocalStore(cfg.uploadDir)
+	if err != nil {
+		logger.Error("initializing upload store failed", "err", err)
+		os.Exit(1)
+	}
+
 	tokens := auth.NewRefreshStore()
 	ctx, cancel := context.WithCancel(context.Background())
 	defer cancel()
@@ -88,6 +98,7 @@ func main() {
 		users:         users,
 		auth:          auth.NewService(cfg.jwtSecret, tokens),
 		tokens:        tokens,
+		uploads:       uploads,
 		globalLimiter: newIPLimiter(ctx, rate.Limit(5), 20, 3*time.Minute, time.Minute),
 		authLimiter:   newIPLimiter(ctx, rate.Every(12*time.Second), 5, 10*time.Minute, time.Minute),
 	}
