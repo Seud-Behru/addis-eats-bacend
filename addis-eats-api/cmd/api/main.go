@@ -1,6 +1,7 @@
 package main
 
 import (
+	"context"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/auth"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/menu"
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/order"
@@ -11,6 +12,8 @@ import (
 	"os"
 	"strings"
 	"time"
+
+	"golang.org/x/time/rate"
 )
 
 // version is overridden at build time so a log line can be tied to a commit:
@@ -26,13 +29,15 @@ type config struct {
 }
 
 type application struct {
-	config config
-	logger *slog.Logger
-	dishes menu.DishStore
-	orders order.Store
-	users  user.Store         // NEW
-	auth   *auth.Service      // NEW: signs and verifies access tokens
-	tokens *auth.RefreshStore // NEW: refresh tokens (stored hashed)
+	config        config
+	logger        *slog.Logger
+	dishes        menu.DishStore
+	orders        order.Store
+	users         user.Store         // NEW
+	auth          *auth.Service      // NEW: signs and verifies access tokens
+	tokens        *auth.RefreshStore // NEW: refresh tokens (stored hashed)
+	globalLimiter *ipLimiter
+	authLimiter   *ipLimiter
 }
 
 // @title						Addis Eats API
@@ -72,15 +77,19 @@ func main() {
 		os.Exit(1)
 	}
 	tokens := auth.NewRefreshStore()
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
 
 	app := &application{
-		config: cfg,
-		logger: logger,
-		dishes: menu.NewMemoryStore(),
-		orders: order.NewMemoryStore(),
-		users:  users,
-		auth:   auth.NewService(cfg.jwtSecret, tokens),
-		tokens: tokens,
+		config:        cfg,
+		logger:        logger,
+		dishes:        menu.NewMemoryStore(),
+		orders:        order.NewMemoryStore(),
+		users:         users,
+		auth:          auth.NewService(cfg.jwtSecret, tokens),
+		tokens:        tokens,
+		globalLimiter: newIPLimiter(ctx, rate.Limit(5), 20, 3*time.Minute, time.Minute),
+		authLimiter:   newIPLimiter(ctx, rate.Every(12*time.Second), 5, 10*time.Minute, time.Minute),
 	}
 
 	srv := &http.Server{

@@ -95,6 +95,7 @@ func (app *application) loginFailed(w http.ResponseWriter, r *http.Request, phon
 //	@Failure		400			{object}	ErrorResponse	"Malformed JSON"
 //	@Failure		401			{object}	ErrorResponse	"Invalid credentials"
 //	@Failure		422			{object}	ErrorResponse	"Phone or password missing or malformed"
+//	@Failure		429			{object}	ErrorResponse	"Rate limit exceeded"
 //	@Failure		500			{object}	ErrorResponse
 //	@Router			/v1/auth/login [post]
 func (app *application) login(w http.ResponseWriter, r *http.Request) {
@@ -149,6 +150,7 @@ func (app *application) login(w http.ResponseWriter, r *http.Request) {
 //	@Failure		400		{object}	ErrorResponse	"Malformed JSON"
 //	@Failure		401		{object}	ErrorResponse	"Unknown, expired or already-used refresh token"
 //	@Failure		422		{object}	ErrorResponse	"refresh_token missing"
+//	@Failure		429		{object}	ErrorResponse	"Rate limit exceeded"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/v1/auth/refresh [post]
 func (app *application) refresh(w http.ResponseWriter, r *http.Request) {

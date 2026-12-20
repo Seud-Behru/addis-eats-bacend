@@ -32,17 +32,29 @@ func (in *createOrderRequest) Validate(v *validator.Validator) {
 	v.Check(validator.Unique(in.DishIDs), "dish_ids", "must not contain duplicates")
 }
 
-type updateOrderRequest struct {
+type customerOrderPatch struct {
 	Status *string `json:"status"`
 }
 
-func (in *updateOrderRequest) Validate(v *validator.Validator) {
-	v.Check(in.Status != nil, "status", "must be provided")
-	if in.Status != nil {
-		_, err := order.ParseStatus(*in.Status)
+type restaurantOrderPatch struct {
+	Status *string `json:"status"`
+}
+
+type courierOrderPatch struct {
+	Status *string `json:"status"`
+}
+
+func validateOrderStatus(v *validator.Validator, status *string) {
+	v.Check(status != nil, "status", "must be provided")
+	if status != nil {
+		_, err := order.ParseStatus(*status)
 		v.Check(err == nil, "status", "must be one of placed, accepted, cooking, on_the_way, delivered, cancelled")
 	}
 }
+
+func (in *customerOrderPatch) Validate(v *validator.Validator)   { validateOrderStatus(v, in.Status) }
+func (in *restaurantOrderPatch) Validate(v *validator.Validator) { validateOrderStatus(v, in.Status) }
+func (in *courierOrderPatch) Validate(v *validator.Validator)    { validateOrderStatus(v, in.Status) }
 
 // listOrders: GET /v1/orders
 //
@@ -123,6 +135,7 @@ func (app *application) listOrders(w http.ResponseWriter, r *http.Request) {
 //	@Failure		401		{object}	ErrorResponse		"Missing, invalid or expired access token"
 //	@Failure		403		{object}	ErrorResponse		"Caller is not a customer"
 //	@Failure		422		{object}	ErrorResponse		"Validation failed; error.fields lists every failing field"
+//	@Failure		429		{object}	ErrorResponse		"Rate limit exceeded"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/v1/orders [post]
 func (app *application) createOrder(w http.ResponseWriter, r *http.Request) {
@@ -232,8 +245,8 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 //	@Security		BearerAuth
 //	@Accept			json
 //	@Produce		json
-//	@Param			id		path		string				true	"Order ID"
-//	@Param			status	body		updateOrderRequest	true	"New status"
+//	@Param			id		path		string					true	"Order ID"
+//	@Param			status	body		customerOrderPatch		true	"New status"
 //	@Success		200		{object}	OrderResponse
 //	@Failure		400		{object}	ErrorResponse	"Malformed JSON or unknown field"
 //	@Failure		401		{object}	ErrorResponse	"Missing, invalid or expired access token"
@@ -241,6 +254,7 @@ func (app *application) showOrder(w http.ResponseWriter, r *http.Request) {
 //	@Failure		404		{object}	ErrorResponse	"No such order"
 //	@Failure		409		{object}	ErrorResponse	"Transition not allowed"
 //	@Failure		422		{object}	ErrorResponse	"status missing or not a valid status"
+//	@Failure		429		{object}	ErrorResponse	"Rate limit exceeded"
 //	@Failure		500		{object}	ErrorResponse
 //	@Router			/v1/orders/{id} [patch]
 func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
@@ -256,20 +270,44 @@ func (app *application) updateOrder(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
-	var in updateOrderRequest
-	if err := readJSON(w, r, &in); err != nil {
-		app.badRequest(w, "malformed JSON body")
+	var statusPtr *string
+	v := validator.New()
+	switch claims.Role {
+	case user.RoleCustomer:
+		var in customerOrderPatch
+		if err := readJSON(w, r, &in); err != nil {
+			app.badRequest(w, "malformed JSON body")
+			return
+		}
+		in.Validate(v)
+		statusPtr = in.Status
+	case user.RoleRestaurant:
+		var in restaurantOrderPatch
+		if err := readJSON(w, r, &in); err != nil {
+			app.badRequest(w, "malformed JSON body")
+			return
+		}
+		in.Validate(v)
+		statusPtr = in.Status
+	case user.RoleCourier:
+		var in courierOrderPatch
+		if err := readJSON(w, r, &in); err != nil {
+			app.badRequest(w, "malformed JSON body")
+			return
+		}
+		in.Validate(v)
+		statusPtr = in.Status
+	default:
+		app.forbidden(w, "you do not have permission to perform this action")
 		return
 	}
 
-	v := validator.New()
-	in.Validate(v)
 	if !v.Valid() {
 		app.failedValidation(w, v.Errors)
 		return
 	}
 
-	next, err := order.ParseStatus(*in.Status) // safe: Validate already accepted it
+	next, err := order.ParseStatus(*statusPtr) // safe: Validate already accepted it
 	if err != nil {
 		app.handleError(w, r, err)
 		return

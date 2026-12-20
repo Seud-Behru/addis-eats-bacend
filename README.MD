@@ -134,3 +134,28 @@ Requires `Authorization: Bearer <access_token>`.
 
 - **404 for objects, 403 for routes:** A caller with the wrong role for a route gets `403 Forbidden`. A caller with the right role accessing an object they do not own (another user's order or another restaurant's dish) gets `404 Not Found` with the exact same body as a genuinely missing ID so attackers cannot probe whether an ID exists. If a caller *may* view an order but *may not* perform the requested status transition, the server returns `403 Forbidden` (and `409 Conflict` when the domain state machine forbids the transition).
 - **Swagger UI exposure:** Generated OpenAPI docs (`docs/`) are kept in the repository for local development and tooling, and Swagger UI is not mounted on the production HTTP server so internal route schemas are not exposed unauthenticated.
+
+## Security
+
+### Audit Before & After (`addis-eats-api/scripts/audit.ps1`)
+
+| Check | Before (`docs/security-before.txt`) | After (`docs/security-after.txt`) |
+|---|---|---|
+| 1. Brute-force login (200 attempts) | FAIL (`served=200, 429_limited=0`) | PASS (`served=3, 429_limited=197, Retry-After`) |
+| 2. Global rate limit (35 burst) | FAIL (`429_count=0`) | PASS (`429_count=34, Retry-After`) |
+| 3. Mass assignment `PATCH /v1/orders/{id}` (`total_santim`) | PASS (`400`, total unchanged) | PASS (`400`, total unchanged) |
+| 4. Mass assignment `PATCH /v1/dishes/{id}` (`restaurant_id`) | PASS (`400`) | PASS (`400`) |
+| 5. `MaxBytesReader` >1 MB `POST /v1/orders` | PASS (`400`) | PASS (`400`) |
+| 6. Pagination limit clamp (`?limit=9999`) | PASS (`100`) | PASS (`100`) |
+| 7. CORS exact-match unlisted origin | PASS (empty `Allow-Origin`) | PASS (empty `Allow-Origin`) |
+| 8. Security headers (`nosniff`, `DENY`, `no-referrer`) | PASS | PASS |
+| 9. No stack traces in error responses | PASS (`400`, no trace) | PASS (`400`, no trace) |
+
+### Rate Limits
+- **Global (`rateLimit`):** 5 requests/second, burst 20, keyed by authenticated `user_id` or `RemoteAddr` IP (`X-Forwarded-For` ignored), with background idle eviction every 1 minute (TTL 3 minutes).
+- **Auth (`rateLimitAuth` on `POST /v1/auth/login` and `POST /v1/auth/refresh`):** 1 request per 12 seconds (5/minute), burst 5, returning `429` with `Retry-After`, `X-RateLimit-Limit`, and `X-RateLimit-Remaining`.
+
+### Accepted Threats
+- **Distributed credential stuffing:** A botnet rotating across many IPs can still probe up to 5 logins per IP until an edge WAF or account-level lockout is added.
+- **In-memory limiter state:** Rate-limit buckets reset on server restart and are not shared across multiple API replicas until backed by Redis.
+- **Shared NAT buckets:** Ignoring `X-Forwarded-For` prevents header spoofing, at the cost of users behind a shared NAT sharing one IP bucket when unauthenticated.

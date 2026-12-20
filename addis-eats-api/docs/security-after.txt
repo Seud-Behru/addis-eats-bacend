@@ -1,0 +1,9 @@
+﻿Check 1 [Brute-force login (200 attempts)]: served=3, 429_limited=197, retry_after=True | PASS_IF: served<=10 and 429 with Retry-After => PASS
+Check 2 [Global rate limit (35 burst GET /v1/dishes)]: 429_count=34, retry_after=True | PASS_IF: 429_count>0 and Retry-After present => PASS
+Check 3 [Mass assignment PATCH /v1/orders/{id} with total_santim]: status=400, total_unchanged=True | PASS_IF: 400 and total unchanged => PASS
+Check 4 [Mass assignment PATCH /v1/dishes/{id} with restaurant_id]: status=400 | PASS_IF: 400 => PASS
+Check 5 [MaxBytesReader >1MB POST /v1/orders]: status=400 | PASS_IF: 400 => PASS
+Check 6 [Pagination limit clamp ?limit=9999]: dishes_limit=100, orders_limit=100 | PASS_IF: both 100 => PASS
+Check 7 [CORS exact-match unlisted origin]: allow_origin='' | PASS_IF: empty => PASS
+Check 8 [Security headers]: nosniff=nosniff, frame=DENY, referrer=no-referrer | PASS_IF: all present => PASS
+Check 9 [No stack traces in error body]: status=400, has_trace=False | PASS_IF: 400 and no trace => PASS

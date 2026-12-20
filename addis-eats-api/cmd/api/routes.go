@@ -21,8 +21,8 @@ func (app *application) routes() http.Handler {
 	mux.HandleFunc("GET /health", app.health)
 
 	// auth
-	mux.HandleFunc("POST /v1/auth/login", app.login)
-	mux.HandleFunc("POST /v1/auth/refresh", app.refresh)
+	mux.Handle("POST /v1/auth/login", app.rateLimitAuth(http.HandlerFunc(app.login)))
+	mux.Handle("POST /v1/auth/refresh", app.rateLimitAuth(http.HandlerFunc(app.refresh)))
 
 	// dishes — plural noun, never a verb
 	mux.HandleFunc("GET /v1/dishes", app.listDishes)
@@ -42,13 +42,15 @@ func (app *application) routes() http.Handler {
 	//  1. recoverPanic  NON-NEGOTIABLE: must catch a panic from any wrapper below it
 	//  2. requestID     everything below (log line, error response) needs the id
 	//  3. logRequest    should see every request, including ones later wrappers reject
-	//  4. secureHeaders cheap, unconditional, must run before anything writes a response
-	//  5. enableCORS    answers preflights before routing, so OPTIONS never reaches a handler
-	//  later: rateLimit (Day 63, after logging); requireAuth (Day 61) goes PER ROUTE, not here
+	//  4. rateLimit     token bucket per user id or client IP
+	//  5. secureHeaders cheap, unconditional, must run before anything writes a response
+	//  6. enableCORS    answers preflights before routing, so OPTIONS never reaches a handler
+	//  requireAuth / requireRole go PER ROUTE, not here
 	return chain(mux,
 		app.recoverPanic,
 		app.requestID,
 		app.logRequest,
+		app.rateLimit,
 		secureHeaders,
 		app.enableCORS,
 	)

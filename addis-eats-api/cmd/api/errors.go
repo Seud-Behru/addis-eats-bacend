@@ -9,6 +9,7 @@ import (
 	"https/github.com/Seud-Behru/addis-eats-bacend/internal/validator"
 	"net/http"
 	"runtime/debug"
+	"strconv"
 )
 
 // serverError is the ONE place a 500 is logged.
@@ -36,6 +37,14 @@ func (app *application) conflict(w http.ResponseWriter, msg string) {
 
 func (app *application) forbidden(w http.ResponseWriter, msg string) {
 	writeError(w, http.StatusForbidden, msg)
+}
+
+func (app *application) rateLimited(w http.ResponseWriter, retryAfterSeconds int) {
+	if retryAfterSeconds < 1 {
+		retryAfterSeconds = 1
+	}
+	w.Header().Set("Retry-After", strconv.Itoa(retryAfterSeconds))
+	writeError(w, http.StatusTooManyRequests, "rate limit exceeded")
 }
 
 // failedValidation answers 422 with every failing field at once.
